@@ -11,7 +11,6 @@ def get(name,url,checksum=None):
  r.raise_for_status()
  if checksum and hashlib.md5(r.content).hexdigest()!=checksum:raise ValueError(name)
  target.write_bytes(r.content)
-get('postcode.json','https://api.postcodes.io/postcodes/[REDACTED POSTCODE]')
 get('uk_os_OSTN15_NTv2_OSGBtoETRS.tif','https://cdn.proj.org/uk_os_OSTN15_NTv2_OSGBtoETRS.tif')
 get('devon.osm.pbf','https://download.geofabrik.de/europe/united-kingdom/england/devon-latest.osm.pbf')
 for k,product in [('dsm','last_return_dsm'),('dtm','dtm')]:

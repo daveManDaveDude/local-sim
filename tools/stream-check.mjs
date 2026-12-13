@@ -46,16 +46,16 @@ try{
       nameQueries.push(q)
       const road=(city,lng,lat)=>({geometry:{type:'Point',coordinates:[lng,lat]},
         properties:{type:'street',city,country:'United Kingdom',name:'High Street'}})
-      const features=q==='High Street'?[road('London',-.136,51.505),road('London',-.136,51.506),road('Torquay',-3.54,50.48)]:[]
+      const features=q==='High Street'?[road('London',-.136,51.505),road('London',-.136,51.506),road('Belfast',-5.930077,54.596633)]:[]
       return route.fulfill({headers:cors,json:{features}})
     }
     if(u.hostname==='3dmr.eu')return route.fulfill({headers:cors,json:[]})
     if(['stac.overturemaps.org','download.mapterhorn.com','tiles.mapterhorn.com'].includes(u.hostname))return route.fulfill({headers:cors,status:404})
     if(u.hostname==='api.postcodes.io'){
-      const city=u.pathname.endsWith('SW1A2AA')
-      const result=city?{postcode:'SW1A 2AA',admin_district:'Westminster',latitude:51.50354,longitude:-.12767}:
-         {postcode:'[REDACTED POSTCODE]',admin_district:'Torbay',latitude:50.48,longitude:-3.54}
-      return route.fulfill({headers:cors,json:{status:200,result:{...result,country:'England',quality:1}}})
+      const belfast=u.pathname.endsWith('BT15GS')
+      const result=belfast?{postcode:'BT1 5GS',admin_district:'Belfast',latitude:54.596633,longitude:-5.930077}:
+         {postcode:'SW1A 2AA',admin_district:'Westminster',latitude:51.50354,longitude:-.12767}
+      return route.fulfill({headers:cors,json:{status:200,result:{...result,country:belfast?'Northern Ireland':'England',quality:1}}})
     }
     if(u.hostname==='s3.amazonaws.com')return route.fulfill({headers:cors,body:Buffer.from(terrain,'base64'),contentType:'image/png'})
     if(u.hostname==='tiles.openfreemap.org'){
@@ -74,7 +74,7 @@ try{
   await page.waitForSelector('#boot',{state:'detached'})
   await page.waitForSelector('#destinations[open]')
   assert.equal(await page.locator('[data-code]').count(),4)
-  assert.doesNotMatch(await page.innerText('#destinations'),/Torquay|TQ1|offline/i)
+  assert.doesNotMatch(await page.innerText('#destinations'),/offline/i)
   await shot((live?'live-':'')+'uk-start')
   await page.fill('#postcode-input','91, 0')
   await page.keyboard.press('Enter')
@@ -95,7 +95,7 @@ try{
     assert.equal(await page.textContent('#match-heading'),'Suggestions')
     assert.equal(await page.locator('#match-list button').count(),2)
     assert.equal(await page.isVisible('#quick-trips'),false)
-    await page.fill('#postcode-input','High Street Torq')
+    await page.fill('#postcode-input','High Street Belfast')
     assert.equal(await page.locator('#match-list button').count(),1)
     await page.fill('#postcode-input','')
     assert.ok(await page.isVisible('#quick-trips'))
@@ -106,11 +106,11 @@ try{
     await page.keyboard.press('Enter')
     await page.waitForSelector('#destinations',{state:'hidden'})
     assert.equal(await page.textContent('#place'),'High Street')
-    assert.match(await page.textContent('#current-code'),/Torquay/)
+    assert.match(await page.textContent('#current-code'),/Belfast/)
     assert.equal(await page.getAttribute('#drive','aria-pressed'),'true')
     await page.click('#fly')
     await page.click('#home')
-    await page.waitForFunction(()=>document.querySelector('#latlon').textContent.includes('50.48° N'))
+    await page.waitForFunction(()=>document.querySelector('#latlon').textContent.includes('54.596'))
     assert.ok(!requests.some(p=>p.startsWith('/postcodes/')))
   }
   async function settle(){
@@ -119,7 +119,7 @@ try{
     assert.equal(await page.textContent('#tile-state'),'')
     assert.ok(Number(await page.getAttribute('#tile-state','data-detailed'))>0)
   }
-  const codes=process.argv.includes('--world')?[]:process.argv.includes('--torquay')?['[REDACTED POSTCODE]']:live?['SW1A 2AA','BT1 5GS','EH1 1YZ','CF10 3ND','[REDACTED POSTCODE]']:['[REDACTED POSTCODE]','SW1A 2AA']
+  const codes=process.argv.includes('--world')?[]:process.argv.includes('--single-uk')?['BT1 5GS']:live?['SW1A 2AA','BT1 5GS','EH1 1YZ','CF10 3ND']:['BT1 5GS','SW1A 2AA']
   for(const code of codes){
     if(!await page.isVisible('#destinations'))await page.click('#destination')
     await page.fill('#postcode-input',code.toLowerCase().replace(' ',''))
@@ -130,16 +130,12 @@ try{
     assert.equal(await page.textContent('#current-code'),code)
     assert.ok(requests.includes('/postcodes/'+code.replace(' ','')))
     if(!live)assert.match(await page.textContent('#sources'),/Mapzen · OpenFreeMap/)
-    if(live&&code==='[REDACTED POSTCODE]'){
-      assert.match(await page.textContent('#sources'),/Mapterhorn · Overture/)
-      assert.match(await page.textContent('#active-source'),/zoom 15/)
-    }
     const name=code.split(' ')[0]
     assert.equal(await page.getAttribute('#drive','aria-pressed'),'true')
     assert.ok(await page.isVisible('#dash'))
     const road=await page.textContent('#latlon')
     await shot((live?'live-':'')+'drive-'+name)
-    if(portable&&name==='TQ1'){
+    if(portable&&code===codes[0]){
       await page.setViewportSize({width:390,height:844})
       await page.waitForSelector('#accelerate')
       await shot('drive-touch')
@@ -182,7 +178,7 @@ try{
     await settle()
     await page.click('#home')
     await page.waitForFunction(pos=>document.querySelector('#latlon').textContent===pos,start)
-    if(!live&&code==='[REDACTED POSTCODE]'){
+    if(!live&&code===codes[0]){
       await settle()
       fail=true
       await page.click('#destination')
@@ -193,7 +189,7 @@ try{
       fail=false
     }
   }
-  if(!process.argv.includes('--torquay')){
+  if(!process.argv.includes('--single-uk')){
     const searches=()=>requests.filter(p=>p.startsWith('/postcodes/')).length
     const initial=searches()
     if(!await page.isVisible('#destinations'))await page.click('#destination')

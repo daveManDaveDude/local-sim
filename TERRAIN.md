@@ -14,7 +14,7 @@ I reviewed the [BeamNG.Earth repository](https://github.com/TecnaGamer/BeamNG.Ea
 
 World Explorer requests the relevant parts of [Mapterhorn’s regional PMTiles files](https://mapterhorn.com/data-access/) over HTTP. Each zoom 14 scene tile takes up to four losslessly encoded zoom 15 elevation images. The browser decodes their RGB values into metres, joins the quadrants and interpolates between pixel centres. This caps download size per scene tile. The source can have deeper levels.
 
-At [REDACTED POSTCODE] this gives 1,024 samples across about 1,557 m, roughly **1.52 m between pixels**, compared with about **24.32 m** in the previous Mapzen zoom 12 pipeline. Pixel spacing describes sampling density. The underlying survey, interpolation, coordinate conversion and edits for streets all affect accuracy.
+At the Torquay test location this gives 1,024 samples across about 1,557 m, roughly **1.52 m between pixels**, compared with about **24.32 m** in the previous Mapzen zoom 12 pipeline. Pixel spacing describes sampling density. The underlying survey, interpolation, coordinate conversion and edits for streets all affect accuracy.
 
 Where zoom 15 is unavailable the browser checks zooms 14 and 13, then the global zoom 12 model. [Mapzen on AWS](https://registry.opendata.aws/terrain-tiles/) remains the last fallback. When all elevation providers fail, the simulator holds the unloaded edge for retry. Click the source names or open Help to see the active terrain source, zoom, spacing and road release.
 
@@ -42,7 +42,7 @@ The road paint, traffic routes and player start use a common lane count. Mapped 
 
 ## Torquay comparison
 
-The test used the local 1 m Environment Agency digital terrain model in British National Grid squares SX96NW and SX96SW. It sampled a 1 km square centred on [REDACTED LOCATION]. A 10 m lattice provided 10,000 pixel centres. Sampling saved road lines at approximately 5 m intervals provided 2,969 distinct street pixel centres. OSTN15 converted the sample locations for comparison with the browser map.
+The test used the local 1 m Environment Agency digital terrain model in British National Grid squares SX96NW and SX96SW. It sampled a 1 km square around the project reference origin. A 10 m lattice provided 10,000 pixel centres. Sampling saved road lines at approximately 5 m intervals provided 2,969 distinct street pixel centres. OSTN15 converted the sample locations for comparison with the browser map.
 
 The browser loaded two live scene tiles, 8031/5522 and 8030/5522. Both used Mapterhorn zoom 15 and Overture 2026-11-18.0. The baseline reproduced the previous Mapzen zoom 12 sampler and 128-interval terrain mesh. The comparison uses the close-range height field, including the join between tiles.
 

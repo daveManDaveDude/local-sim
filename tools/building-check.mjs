@@ -79,7 +79,7 @@ try{
     await shot('cornwall-walk')
   }
   if(!process.argv.includes('--eye')&&start!=='TR27 5HL'){
-    const existing=await visit('[REDACTED POSTCODE]')
+    const existing=await visit('SW1A 2AA')
     assert.ok(Number(existing.buildings)>1500)
     if(fallback)assert.ok(['alternate','base'].includes(existing.buildingSource))
     await page.click('#walk')

@@ -3,7 +3,7 @@ import {launch,origin} from './test-browser.mjs'
 import {mkdirSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 
-const tests={torquay:['[REDACTED POSTCODE]','left'],london:['SW1A 2AA','left'],paris:['48.85754,2.29368','right'],newyork:['40.75,-73.99','right']}
+const tests={london:['SW1A 2AA','left'],belfast:['BT1 5GS','left'],paris:['48.85754,2.29368','right'],newyork:['40.75,-73.99','right']}
 const portable=process.argv.includes('--portable')
 const entry=portable?pathToFileURL('World Explorer.html').href:origin+'/'
 const browser=await launch()
@@ -17,7 +17,7 @@ try{
     console.log(m.text().slice(0,400));errors.push(m.text().slice(0,130))
   }})
   const list=process.argv.slice(2).filter(k=>tests[k])
-  for(const name of list.length?list:['torquay','paris']){
+  for(const name of list.length?list:['london','paris']){
     const [query,side]=tests[name]
     await page.goto(entry+'#visit='+encodeURIComponent(query))
     await page.waitForFunction(()=>document.querySelector('#postcode-status.error')||

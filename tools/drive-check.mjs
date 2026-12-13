@@ -5,7 +5,7 @@ import {mkdirSync} from 'node:fs'
 const browser=await launch()
 mkdirSync('sources',{recursive:true})
 const portable=process.argv.includes('--portable')
-const start=process.argv.find(a=>a.startsWith('--start='))?.slice(8)||'[REDACTED POSTCODE]'
+const start=process.argv.find(a=>a.startsWith('--start='))?.slice(8)||'BT1 5GS'
 try{
   const page=await browser.newPage({viewport:{width:1340,height:848}})
   const errors=[]

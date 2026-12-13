@@ -25,10 +25,10 @@ try{
   assert.deepEqual(await resolvePostcode(' bt15gs '),{postcode:'BT1 5GS',lat:54.596633,lng:-5.930077,place:'Belfast'})
   assert.equal(calls,1)
   globalThis.fetch=async url=>{
-    assert.equal(url,'https://api.postcodes.io/postcodes/[REDACTED POSTCODE]')
+    assert.equal(url,'https://api.postcodes.io/postcodes/CF103ND')
     return new Response(null,{status:503})
   }
-  await assert.rejects(resolvePostcode('[REDACTED POSTCODE]'),{status:503})
+  await assert.rejects(resolvePostcode('CF10 3ND'),{status:503})
   globalThis.fetch=async()=>request()
   for(const [change,status] of [
     [{quality:8},404],[{quality:9},422],[{latitude:null},422],[{country:'Isle of Man'},422],
