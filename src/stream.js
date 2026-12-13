@@ -1,5 +1,6 @@
 import * as T from 'three'
-import {geography,rad,contains} from './geo.js'
+import {drivable,hitsParked} from './driving.js'
+import {geography,rad,contains,project} from './geo.js'
 import {modelCatalogue} from './model-catalogue.js'
 import {londonEye} from './london-eye.js'
 import {supportedFootprint} from './footprints.js'
@@ -87,6 +88,40 @@ export function createStream(home,tex,onChange){
   function inside(x,z){
     return get(x,z)?.geo.inside(x,z)??false
   }
+  function* driveSegments(x,z,range){
+    for(const tile of loaded.values()){
+      if(tile.distance(x,z)>range)continue
+      yield* tile.geo.segments
+    }
+  }
+  function roadAt(x,z){
+    const tile=get(x,z)
+    if(!tile)return
+    let distance=Infinity,road
+    for(const s of tile.roads.nearby(x,z)){
+      if(!drivable(s.road))continue
+      const {d}=project(s,x,z)
+      if(d<=s.road.w/2+.15&&d<distance){distance=d;road=s.road}
+    }
+    return road
+  }
+  function water(x,z){
+    const tile=get(x,z)
+    if(!tile?.water.length||roadAt(x,z)?.bridge)return false
+    const [a,b]=frame.toTile(x,z),u=a-tile.i,v=b-tile.j
+    return tile.water.some(p=>u>=p.x0&&u<=p.x1&&v>=p.z0&&v<=p.z1&&
+      contains(p.poly,u,v)&&!p.holes.some(h=>contains(h,u,v)))
+  }
+  function parked(x,z,heading){
+    for(const tile of loaded.values()){
+      if(tile.distance(x,z)>5)continue
+      for(const cell of tile.cells){
+        const cars=cell.detail?.userData.parked
+        if(cars?.length&&cell.distance(x,z)<5&&hitsParked(x,z,heading,cars))return true
+      }
+    }
+    return false
+  }
   function nearest(x,z,named=false){
     const clear=p=>ready(p.x,p.z)&&(named||!inside(p.x,p.z))
     let result
@@ -166,6 +201,15 @@ export function createStream(home,tex,onChange){
       }
       const blocks=buildings.filter(b=>b.minHeight<2).map(b=>[b.poly,b.holes])
       tile.geo=geography({blocks,roads})
+      tile.water=data.areas.filter(area=>area.kind==='water').map(area=>{
+        const {poly,holes}=area
+        let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity
+        for(const [x,z] of poly){
+          x0=Math.min(x0,x);x1=Math.max(x1,x)
+          z0=Math.min(z0,z);z1=Math.max(z1,z)
+        }
+        return {poly,holes,x0,x1,z0,z1}
+      })
       tile.map=drawGround(tile,tex)
       tile.models=data.landmarks.map(m=>londonEye(tile,m))
       tile.cells=districts(tile,buildings,tex)
@@ -285,6 +329,6 @@ export function createStream(home,tex,onChange){
     loaded.clear()
     group.removeFromParent()
   }
-  return {home,group,frame,animate,landmarks,modelStatus:catalogue.status,sources:(x,z)=>get(x,z)?.sources,height,inside,nearest,names,ready,around,prepare,prepareCamera,mappedHeight,paint,status,retry,dispose}
+  return {home,group,frame,animate,landmarks,driveSegments,roadAt,water,parked,modelStatus:catalogue.status,sources:(x,z)=>get(x,z)?.sources,height,inside,nearest,names,ready,around,prepare,prepareCamera,mappedHeight,paint,status,retry,dispose}
 }
 

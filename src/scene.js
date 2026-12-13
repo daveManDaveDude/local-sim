@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {chase} from './driving.js'
+import {touringCar} from './touring-car.js'
 const loader = new T.TextureLoader()
 async function loadMaps(){
   const urls = {
@@ -75,11 +77,20 @@ export async function createWorld(canvas){
     scene.add(view.group)
     span=0
   }
+  let car
   function draw(player){
-    const {x,y,z,heading,pitch}=player
-    camera.position.set(x,y,z)
+    const {x,y,z}=player
+    if(player.drive&&!car){
+      car=touringCar(textures.sky)
+      scene.add(car.root)
+    }
+    car?.update(player,view)
+    const eye=player.drive?chase(view,player,camera.aspect):player
+    const fov=player.drive?56:66
+    if(camera.fov!==fov){camera.fov=fov;camera.updateProjectionMatrix()}
+    camera.position.set(eye.x,eye.y,eye.z)
     sky.position.copy(camera.position)
-    camera.rotation.set(pitch,-heading,0)
+    camera.rotation.set(eye.pitch,-eye.heading,0)
     const alt=player.alt
     const r=alt>60?420:alt>10?260:135
     if(Math.hypot(x-lastX,z-lastZ)>r*.35||span!==r){

@@ -39,7 +39,7 @@ function roadIndex(segments){
   function onRoad(x,z,except,margin=.15){
     return nearby(x,z).some(s=>s!==except&&project(s,x,z).d<s.road.w/2+margin)
   }
-  return {nearest,onRoad}
+  return {nearest,onRoad,nearby}
 }
 
 function streetLayout(cell,tile,roads){
@@ -76,11 +76,11 @@ function streetLayout(cell,tile,roads){
       if(!residential)continue
       // Keep parked cars away from crossings and mapped buildings.
       for(let d=5+seed%3;d<len-4;d+=8.7){
-        const p=at(d,side*(half-1.18))
+        const p=at(d,side*(half-.91))
         const pick=hash(...p)
-        if(half<2.5||!belongs(p)||pick%9>2||side!==(seed%3?1:-1))continue
+        if(half<2.9||!belongs(p)||pick%9>2||side!==(seed%3?1:-1))continue
         if([-2.6,0,2.6].some(t=>{
-          const q=at(d+t,side*(half-1.18))
+          const q=at(d+t,side*(half-.91))
           return inside(...q)||roads.onRoad(...q,s,1.75)
         }))continue
         cars.push([...p,Math.atan2(tx,tz)+(side===1?0:Math.PI)])
@@ -207,6 +207,7 @@ function enhance(cell,tile,tex){
     streetObjects(group,geo,tex)
     vegetation(group,geo,tex)
     streetDetail(group,geo,tex.sky)
+    group.userData.parked=geo.cars
     group.userData.stats={buildings:blocks.length+large.length,cars:geo.cars.length,
       kerbs:geo.curb.length,lamps:geo.lamps.length,gardens:geo.gardens.length,trees:geo.trees.length}
     return group

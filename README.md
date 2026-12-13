@@ -6,7 +6,7 @@ Open **World Explorer.html** in a current browser with WebGL 2 and hardware acce
 
 Press **L** or click the location at the top left. Start typing a landmark, place or road name. Click a suggestion, or use the arrow keys and **Enter**. Include the town or country to narrow the matches. Try `Shibuya, Tokyo` or `Baker Street, London`. A road result takes you to one mapped section of the road. Use **M** to explore nearby streets.
 
-You can also choose London, Edinburgh, Cardiff or Belfast, enter a full UK postcode, or enter decimal latitude and longitude separated by a comma. For example, `-33.9249, 18.4241` takes you to Cape Town. South and west are negative. The latitude range is ±85°. The simulator starts in Fly mode. If a new trip fails, close the picker to continue at the previous location.
+You can also choose London, Edinburgh, Cardiff or Belfast, enter a full UK postcode, or enter decimal latitude and longitude separated by a comma. For example, `-33.9249, 18.4241` takes you to Cape Town. South and west are negative. The latitude range is ±85°. Ordinary trips start in **Drive** on a nearby road. If there is no clear road within 260 metres, you start in Fly. To see the exact coordinates or postcode centre, choose **Fly** and press **R**. If a new trip fails, close the picker to continue at the previous location.
 
 Choose a **Fly to view** result to arrive in Fly mode facing the landmark. **Eiffel Tower**, **Statue of Liberty** and **London Eye** also work as direct searches with Enter. For other landmarks, try `Colosseum, Rome` and choose the landmark in the list. For a shared name, check the town and country before travelling. Press **R** in Fly mode to restore the starting view.
 
@@ -14,11 +14,16 @@ The camera uses the mapped location, terrain and footprint and can refine its vi
 
 | Control | Action |
 | --- | --- |
-| W A S D | Move |
-| Drag or arrow keys | Look around |
+| W / S or ↑ / ↓ | Accelerate / brake, then reverse |
+| A / D or ← / → | Steer |
+| Space | Brake |
+| C | Enter Drive or recover on a nearby road |
+| Drag / scroll | Orbit the car / adjust camera distance |
+| W A S D in Walk or Fly | Move |
+| Drag or arrow keys in Walk or Fly | Look around |
 | F | Switch between walking and flying |
 | Q / E | Descend / ascend |
-| Shift | Move faster |
+| Shift | Move faster on foot or in flight |
 | L | Search worldwide or change location |
 | M | Browse nearby streets or travel on the map |
 | P | Look for Panoramax photos on the map |
@@ -26,6 +31,10 @@ The camera uses the mapped location, terrain and footprint and can refine its vi
 | R | Return to your starting point |
 | H | Hide or restore controls |
 | ? | Read controls and credits |
+
+Drive uses a third-person camera and a speedometer in mph. Drag to inspect the car and surroundings. The camera settles back behind the car when moving. Use the joystick to steer on touchscreens and the Gas, Brake and Rev pedals to control speed. Open **M** and select a road to move the car there. Press **C** after getting stuck or **R** to return to the starting area.
+
+The car follows the terrain, slows down off-road and stops at mapped buildings, parked cars, steep drops, water and unloaded areas. Collision boundaries are approximate. Decorative trees, garden walls and lampposts are scenery. Drive uses mapped road shapes, including estimated widths. It does not simulate traffic, access restrictions or one-way rules.
 
 Walk follows the terrain at a nominal eye height of 1.68 m and lands on a mapped route where possible. Fly maintains a height above the terrain up to 420 m. On touchscreens, use the joystick and swipe to look around.
 
@@ -75,6 +84,6 @@ For more than occasional name searches, [run your own Photon instance](https://g
 
 Use `npm ci`, then `npm run dev`. Run `npm run build` for dist and World Explorer.html. Run `npm run check:buildings` to test the London Eye, TR27 5HL and [REDACTED POSTCODE] with live data. Add `-- --no-buildings` to simulate Overture Buildings being unavailable. The server starts with `node tools/serve.mjs`.
 
-Run `npm test` for geometry, road grading, mesh joins, surface filtering, roof, projection and location checks. With Playwright Chromium installed, `npm run check` tests the production assets using simulated map, postcode, terrain and Google responses. The map tests encode sample geometry into vector tiles and exercise the production decoder. The optional project reference geometry in sources/benchmark stays outside the shipping build. `npm run check:portable` tests the single HTML build. `npm run check:live` uses real public map services for the four quick trips, a manually entered postcode and a location in South Africa.
+Run `npm test` for driving, camera, collision, geometry, road grading, mesh joins, surface filtering, roof, projection and location checks. With Playwright Chromium installed, `npm run check` tests the production assets using simulated map, postcode, terrain and Google responses. The map tests encode sample geometry into vector tiles and exercise the production decoder. The optional project reference geometry in sources/benchmark stays outside the shipping build. `npm run check:portable` tests the single HTML build. `npm run check:live` uses real public map services for the four quick trips, a manually entered postcode and a location in South Africa.
 
-Run `npm run check:landmark-search` with the local server open to test live suggestions and fly views in New York, Paris, Rome and London. Run `npm run check:scenery` for the live cliff view plus London, Paris, Rome and Berlin. Run `npm run check:landmarks` for the user interface, viewpoint navigation and travel links. Add `-- --portable` to test the single HTML file or `-- --no-models` to simulate an unreachable repository.
+Run `npm run check:landmark-search` with the local server open to test live suggestions and fly views in New York, Paris, Rome and London. Run `npm run check:drive` for a live driving test on the local server. Add `-- --portable` for the standalone build. Run `npm run check:scenery` for the live cliff view plus London, Paris, Rome and Berlin. Run `npm run check:landmarks` for the user interface, viewpoint navigation and travel links. Add `-- --portable` to test the single HTML file or `-- --no-models` to simulate an unreachable repository.
