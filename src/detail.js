@@ -48,6 +48,7 @@ function streetLayout(cell,tile,roads){
   const belongs=([x,z])=>x>=cell.x&&x<cell.x+cell.size&&z>=cell.z&&z<cell.z+cell.size
   for(const s of cell.segments){
     const {ax,az,dx,dz,len,road}=s
+    if(road.bridge)continue
     const tx=dx/len,tz=dz/len,half=road.w/2
     const at=(d,w)=>[ax+d*tx+w*tz,az+d*tz-w*tx]
     const seed=hash(ax,az)

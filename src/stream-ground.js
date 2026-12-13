@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {resolution} from './terrain.js'
+import {laneCount} from './road-rules.js'
 
 // Ordered from broad land use to specific surface cover. The mask holds
 // asphalt in red, paving in green and vegetation tone or water in blue.
@@ -83,27 +84,40 @@ function paint(data,metres,cell){
   // Batch roads with the same width. Draw all pavements first, then all
   // carriageways, so side streets join without a pavement in the junction.
   const groups=new Map()
-  for(const {pts,w,kind,label} of data.roads){
+  for(const road of data.roads){
+    const {pts,w,kind,label}=road
     if(label)continue
     const main=major.has(kind)
-    const id=w+(main?'main':'minor')
-    if(!groups.has(id))groups.set(id,{w,main,path:new Path2D()})
+    const elevated=road.bridge&&w>=2.45
+    const lanes=laneCount(road)
+    const id=[w,main,lanes,elevated].join('/')
+    if(!groups.has(id))groups.set(id,{w,main,lanes,elevated,path:new Path2D(),lines:new Path2D()})
     const {path}=groups.get(id)
     path.moveTo(pts[0][0],pts[0][1])
     for(let i=1;i<pts.length;i++)path.lineTo(pts[i][0],pts[i][1])
+    if(!elevated&&main&&lanes>2)for(let k=1;k<lanes;k++){
+      const margin=(k/lanes-.5)*w/metres
+      const lines=groups.get(id).lines
+      for(let i=0;i<pts.length;i++){
+        const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)]
+        const dx=b[0]-a[0],dy=b[1]-a[1],f=margin/(Math.hypot(dx,dy)||1)
+        lines[i?'lineTo':'moveTo'](pts[i][0]-dy*f,pts[i][1]+dx*f)
+      }
+    }
   }
   const roads=Array.from(groups.values()).sort((a,b)=>a.w-b.w)
-  for(const {w,main,path} of roads){
+  for(const {w,main,path,elevated} of roads){
     if(map)map.strokeStyle=main?'#b9b6a5':w>4?'#79848b':w>2?'#515f66':'#475358'
     if(map)map.lineWidth=w*(main?1.36:1.12)/metres
     if(map)map.stroke(path)
+    if(elevated)continue
     mask.strokeStyle=w>=4?'#00f840':'#00ca40'
     mask.lineWidth=(w+(w>=4?3:0))/metres
     mask.stroke(path)
   }
   mask.strokeStyle='#ff0040'
-  for(const {path,w} of roads){
-    if(w<2.7)continue
+  for(const {path,w,elevated} of roads){
+    if(elevated||w<2.7)continue
     mask.lineWidth=w/metres
     mask.stroke(path)
   }
@@ -111,7 +125,8 @@ function paint(data,metres,cell){
   mask.setLineDash([2.6/metres,3.2/metres])
   mask.lineWidth=(cell?.16:.34)/metres
   mask.strokeStyle='#ffff40'
-  for(const {main,path,w} of roads)if(main&&w>5)mask.stroke(path)
+  for(const {main,path,w,lanes,lines,elevated} of roads)
+    if(!elevated&&main&&w>5&&lanes>1)mask.stroke(lanes>2?lines:path)
   return {map,mask,shade}
 }
 

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {trafficRenderer} from './traffic-renderer.js'
 import {chase} from './driving.js'
+import {vehicleFor} from './vehicles.js'
 import {touringCar} from './touring-car.js'
 const loader = new T.TextureLoader()
 async function loadMaps(){
@@ -79,13 +80,52 @@ export async function createWorld(canvas){
     span=0
   }
   let car,fleet
+  const garage=new Map()
+  function model(spec){
+    if(!garage.has(spec.id))garage.set(spec.id,touringCar(textures.sky,spec))
+    return garage.get(spec.id)
+  }
+  // Render the real car meshes once, on the existing WebGL context.
+  function portrait(spec,canvas){
+    const studio=new T.Scene()
+    const light=new T.DirectionalLight(0xfff9ed,3.1)
+    light.position.set(-2,5,4)
+    const shape=model(spec).chassis.clone()
+    shape.rotation.set(0,0,0)
+    shape.children[0].rotation.set(0,0,0)
+    studio.add(shape,light,new T.HemisphereLight(0xeef7ff,0xadb2bb,2.1))
+    const lens=new T.OrthographicCamera(-2.7,2.7,1.43,-1.43,.1,40)
+    lens.position.set(-6,3.28,4.58)
+    lens.lookAt(0,.83,0)
+    const w=canvas.width=540,h=canvas.height=286
+    const target=new T.WebGLRenderTarget(w,h,{samples:4})
+    target.texture.colorSpace=T.SRGBColorSpace
+    const alpha=renderer.getClearAlpha()
+    const pixels=new Uint8Array(w*h*4)
+    try{
+      renderer.setRenderTarget(target)
+      renderer.setClearAlpha(0)
+      renderer.render(studio,lens)
+      renderer.readRenderTargetPixels(target,0,0,w,h,pixels)
+      const ctx=canvas.getContext('2d'),image=ctx.createImageData(w,h)
+      for(let i=0;i<h;i++)image.data.set(pixels.subarray(i*w*4,(i+1)*w*4),(h-1-i)*w*4)
+      ctx.putImageData(image,0,0)
+    }finally{
+      renderer.setRenderTarget(null)
+      renderer.setClearAlpha(alpha)
+      target.dispose()
+    }
+  }
   function draw(player){
     if(view.traffic?.cars.length&&!fleet)fleet=trafficRenderer(scene)
-    if(fleet)fleet(view)
     const {x,y,z}=player
-    if(player.drive&&!car){
-      car=touringCar(textures.sky)
-      scene.add(car.root)
+    if(player.drive){
+      const selected=model(vehicleFor(player))
+      if(car!==selected){
+        if(car)scene.remove(car.root)
+        car=selected
+        scene.add(car.root)
+      }
     }
     car?.update(player,view)
     const eye=player.drive?chase(view,player,camera.aspect):player
@@ -107,8 +147,10 @@ export async function createWorld(canvas){
       sun.shadow.camera.updateProjectionMatrix()
       renderer.shadowMap.needsUpdate=true
     }
+    camera.updateMatrixWorld()
+    if(fleet)fleet(view,camera)
     renderer.render(scene,camera)
   }
-  return {camera,draw,textures,attach,refresh(){span=0}}
+  return {camera,draw,textures,attach,portrait,refresh(){span=0}}
 }
 

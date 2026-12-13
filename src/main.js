@@ -3,7 +3,9 @@ import '@fontsource-variable/inter'
 import './style.css'
 import {createIcons,Car,Search,Footprints,Navigation,CircleHelp,Maximize,MapPin,ChevronUp,ChevronDown,ChevronRight,ChevronLeft,Expand,LocateFixed,Mouse,X,Camera,Earth,ArrowUpRight} from 'lucide'
 import {clamp,rad} from './geo.js'
+import {vehicles,vehicleFor,maxSpeed} from './vehicles.js'
 import {findStart,mount,stepCar} from './driving.js'
+import {satNav} from './sat-nav.js'
 import {createWorld} from './scene.js'
 import {compass,createMap} from './maps.js'
 import {viewpoint} from './model-fit.js'
@@ -18,6 +20,7 @@ createIcons({icons:{Car,Search,Footprints,Navigation,CircleHelp,Maximize,MapPin,
 const canvas=el('view')
 const base={drive:null,x:0,z:0,heading:115*rad,pitch:-.51,fly:true,alt:86}
 const player={...base}
+try{player.vehicle=localStorage.getItem('explorer-car')}catch{}
 const keys=new Set()
 let toastTimer
 function toast(message){
@@ -43,6 +46,11 @@ async function start(){
   }
   let dirty=true
   const invalidate=()=>{dirty=true}
+  const nav=satNav(invalidate)
+  let navigating=false,picking=false
+  bind('nav-start',()=>{if(!nav.retry(player))choose(true)})
+  bind('nav-stop',nav.stop)
+  bind('nav-pick',()=>openMap(false,true))
   window.addEventListener('resize',invalidate)
   document.fonts.ready.then(invalidate)
   let view,miniNames,focus,streetNames,pending,request=0
@@ -125,6 +133,7 @@ async function start(){
   trafficSwitch.onchange=toggleTraffic
   el('guide').addEventListener('beforetoggle',trafficStatus)
   function activate(next,returnMode){
+    nav.stop()
     view?.dispose()
     view=next
     view.traffic.enabled=trafficSwitch.checked
@@ -168,9 +177,9 @@ async function start(){
     cancelTrip()
     results.replaceChildren()
     el('matches').hidden=true
-    el('quick-trips').hidden=false
+    el('quick-trips').hidden=navigating
     status.className=''
-    status.textContent=hint
+    status.textContent=navigating?'Search for a driving destination or choose a nearby point.':hint
   }
   function showResults(matches,camera,typing=false){
     el('match-heading').textContent=typing?'Suggestions':'Search results'
@@ -187,8 +196,8 @@ async function start(){
       label.textContent=target.place
       label.dir=detail.dir='auto'
       detail.textContent=target.detail
-      kind.textContent=target.landmark?'Fly to view':target.kind
-      if(target.landmark)button.className='fly-match'
+      kind.textContent=navigating?'Route':target.landmark?'Fly to view':target.kind
+      if(target.landmark&&!navigating)button.className='fly-match'
       label.append(detail)
       button.append(label,kind)
       button.onclick=()=>travel(target.query,{target,camera})
@@ -247,9 +256,13 @@ async function start(){
     else e.target.nextElementSibling?.focus()
   }
   bind('clear-matches',()=>{clearResults();input.select()})
-  function choose(){
+  function choose(route=false){
+    navigating=route===true&&!!player.drive
+    el('travel-title').textContent=navigating?'Set a destination':'Where would you like to go?'
+    el('nav-options').hidden=!navigating
+    el('clear-matches').textContent=navigating?'Clear':'Quick trips'
     clearResults()
-    input.value=view?.home.query||view?.home.postcode||''
+    input.value=navigating?'':view?.home.query||view?.home.postcode||''
     open(destinations)
     input.select()
   }
@@ -275,6 +288,12 @@ async function start(){
       }
       const destination=direct||await resolveLocation(code)
       if(id!==request||!destinations.open)return
+      if(navigating){
+        const [x,z]=view.frame.project(destination.lng,destination.lat)
+        destinations.close()
+        nav.start(view,player,{x,z},selected?.place||destination.postcode||destination.place||code)
+        return
+      }
       const info=camera?{...destination,camera}:destination.landmark?{...destination}:destination
       status.textContent='Loading streets and terrain near '+(info.subtitle?info.place:info.query||info.postcode)+'…'
       const next=pending=makeView(info)
@@ -334,6 +353,41 @@ async function start(){
     release()
     invalidate()
   }
+  const garage=el('garage'),choices=el('car-list')
+  function switchCar(spec){
+    if(!spec||!player.drive)return
+    if(vehicleFor(player)!==spec){
+      player.vehicle=spec.id
+      try{localStorage.setItem('explorer-car',spec.id)}catch{}
+      Object.assign(player.drive,{speed:0,steer:0,spin:0,lean:0,tilt:0,braking:false,reverseDelay:0})
+      toast(spec.name+' selected')
+    }
+    garage.close()
+    release()
+    invalidate()
+  }
+  function showGarage(){
+    if(!player.drive)return
+    if(!choices.children.length)vehicles.forEach((spec,i)=>{
+      const button=document.createElement('button')
+      button.dataset.vehicle=spec.id
+      button.innerHTML='<canvas aria-hidden="true"></canvas><span class="model"><strong>'+spec.name+
+        '</strong><small>'+spec.type+'</small></span><span class="car-stat">'+spec.top+
+        ' mph <small>top speed</small></span><span class="car-choice"></span>'
+      world.portrait(spec,button.querySelector('canvas'))
+      button.onclick=()=>switchCar(spec)
+      button.setAttribute('aria-keyshortcuts',String(i+1))
+      choices.append(button)
+    })
+    for(const [i,button] of Array.from(choices.children).entries()){
+      const current=button.dataset.vehicle===vehicleFor(player).id
+      button.setAttribute('aria-pressed',current)
+      button.querySelector('.car-choice').textContent=current?'Current car':'Choose  ·  '+(i+1)
+    }
+    open(garage)
+    choices.querySelector('[aria-pressed=true]').focus()
+  }
+  bind('garage-button',showGarage)
   function startDrive(x,z,heading,name){
     const at=findStart(view,x,z,heading,name)
     if(!at)return false
@@ -353,6 +407,7 @@ async function start(){
       return
     }
     player.drive=null
+    player.level=at.s?.road
     player.fly=false
     player.x=at.x;player.z=at.z;player.alt=1.68
     const clear=d=>!view.inside(at.x+Math.sin(at.heading)*d,at.z-Math.cos(at.heading)*d)
@@ -398,6 +453,11 @@ async function start(){
     mode()
   }
   function goto(x,z,at){
+    if(picking){
+      atlas.close()
+      nav.start(view,player,{x,z},at?.name||view.roadAt(x,z)?.name||'Map destination')
+      return
+    }
     if(!view.ready(x,z)){
       el('travel-hint').textContent=view.status().loading?'Still loading this area…':'Area unavailable. Check your connection.'
       return
@@ -425,8 +485,9 @@ async function start(){
       if(!mark.name.toLowerCase().includes(query)||Math.max(Math.abs(mark.x-focus.x),Math.abs(mark.z-focus.z))>focus.width/2)continue
       const b=document.createElement('button')
       b.className='landmark'
-      b.textContent=mark.name+' · Fly to viewpoint'
+      b.textContent=mark.name+(picking?' · Route here':' · Fly to viewpoint')
       b.onclick=()=>{
+        if(picking)return goto(mark.x,mark.z,mark)
         if(mark.info){
           const at=viewpoint(mark,player,view.height,view.ready,{aspect:world.camera.aspect})
           if(!at)return toast('Waiting for the surrounding map…')
@@ -459,7 +520,7 @@ async function start(){
   function redraw(){
     map(player,true,displayed(),view,streetNames,focus)
     el('layer').setAttribute('aria-pressed',layer)
-    el('travel-hint').textContent=layer?photoHint:player.drive?'Click to drive from a nearby road':player.fly?'Click to fly here':'Click to land on a route'
+    el('travel-hint').textContent=picking?'Select a road or point to navigate to':layer?photoHint:player.drive?'Click to drive from a nearby road':player.fly?'Click to fly here':'Click to land on a route'
   }
   let photoHint=''
   async function panoramax(){
@@ -496,7 +557,11 @@ async function start(){
     list();redraw()
     el('streets').scrollTop=scroll
   }
-  function openMap(search=false){
+  function openMap(search=false,pick=false){
+    picking=pick
+    el('layer').hidden=pick
+    atlas.querySelector('h2').textContent=pick?'Pick a destination':'Explore the area'
+    el('map-postcode').onclick=()=>choose(pick)
     layer=false;el('query').value=''
     focus={x:player.x,z:player.z,width:2000}
     view.around(player.x,player.z,true)
@@ -636,6 +701,7 @@ async function start(){
   addEventListener('keydown',e=>{
     if(e.metaKey||e.altKey||e.ctrlKey)return
     if(modal()){
+      if(garage.open&&!e.repeat&&/^[123]$/.test(e.key))switchCar(vehicles[Number(e.key)-1])
       if(gallery.open&&e.key==='ArrowLeft')slide(index-1)
       if(gallery.open&&e.key==='ArrowRight')slide(index+1)
       return
@@ -644,6 +710,8 @@ async function start(){
     if(e.repeat)return
     switch(e.code){
       case 'KeyC':drive();break
+      case 'KeyN':if(player.drive)choose(true);break
+      case 'KeyV':showGarage();break
       case 'KeyT':
         trafficSwitch.checked=!trafficSwitch.checked
         toggleTraffic()
@@ -711,24 +779,29 @@ async function start(){
     if(source){
       el('tile-state').dataset.buildings=source.buildings
       el('tile-state').dataset.extra=source.extra
+      el('tile-state').dataset.supplement=source.supplement
       el('tile-state').dataset.buildingSource=source.buildingSource
       el('tile-state').dataset.landmarks=view.landmarks().map(l=>l.name).join(', ')
       el('sources').textContent=source.terrain+' · '+source.roads
       const via={live:'live',mirror:'alternate server',session:'saved this session'}
-      el('active-source').textContent='Ground here uses '+source.terrain+' at zoom '+source.zoom+' (about '+source.spacing.toFixed(1)+' m between source pixels). Roads use '+source.roads+(source.release?' '+source.release:'')+'. Pixel spacing describes the image grid. Survey resolution and accuracy vary. '+(source.buildingRelease?
-        'Overture '+source.buildingRelease+' ('+via[source.buildingSource]+') adds '+source.extra+' footprints to OpenFreeMap in this tile.':source.buildingProviders?
-        source.buildingProviders+' supplied additional building data. '+source.extra+' outlines were added to OpenFreeMap here.':'Only OpenFreeMap buildings are available here. Some houses may be missing.')
+      const layers=[source.buildingRelease&&'Overture '+source.buildingRelease+' ('+via[source.buildingSource]+')',source.buildingProviders].filter(Boolean)
+      el('active-source').textContent='Ground here uses '+source.terrain+' at zoom '+source.zoom+' (about '+source.spacing.toFixed(1)+' m between source pixels). Roads use '+source.roads+(source.release?' '+source.release:'')+'. Pixel spacing describes the image grid. Survey resolution and accuracy vary. '+(layers.length?
+        'Buildings combine OpenFreeMap with '+layers.join(', ')+'. '+source.extra+' extra outlines in this tile.'+
+          (source.buildingProviders?' Alternative datasets added '+source.supplement+'.':''):
+        'Only OpenFreeMap buildings are available here. Some houses may be missing.')
     }
     if(player.drive){
       const {speed,road,braking}=player.drive
       el('speed').textContent=Math.round(Math.abs(speed)*2.236936)
       el('gear').textContent=speed<-.05?'R':braking&&Math.abs(speed)<.05?'P':'D'
       el('surface').textContent=road?road.kind==='track'?'Track':view.sideAt(x,z)===-1?'Keep left':'Keep right':'Off-road'
-      el('dash').style.setProperty('--power',Math.min(100,Math.abs(speed)*3.03)+'%')
+      const spec=vehicleFor(player)
+      el('car-name').textContent=spec.name
+      el('dash').style.setProperty('--power',Math.min(100,Math.abs(speed)*100/maxSpeed(spec))+'%')
     }
     el('street').textContent=player.drive?.road?.name||street(x,z)
     el('latlon').textContent=latitude(lat)+'  '+longitude(lon)
-    el('altitude').textContent=player.fly?Math.round(player.alt)+' m above ground':Math.round(view.height(x,z))+' m elevation'
+    el('altitude').textContent=player.fly?Math.round(player.alt)+' m above ground':Math.round(player.drive?.pose.y??player.y-player.alt)+' m elevation'
     const near=ordered(photos,x,z)[0]
     el('photos').hidden=!near||Math.hypot(near.x-x,near.z-z)>950
     if(el('photos').hidden)return
@@ -741,10 +814,13 @@ async function start(){
     const dt=clamp((t-last)/1000,0,.065)
     last=t
     if(view&&!modal())step(dt)
+    if(view&&!modal())nav.update(player,t)
     const moving=view&&!modal()&&view.animate(t,player,dt)
     if(view&&(dirty||moving)){
       view.around(player.x,player.z)
-      player.y=view.height(player.x,player.z)+player.alt
+      const ground=player.fly?view.height(player.x,player.z):view.driveHeight(player.x,player.z,player.level)
+      player.level=player.drive?.pose.y??ground
+      player.y=player.level+player.alt
       world.draw(player)
       if(dirty)changed=true
       dirty=false
@@ -757,6 +833,7 @@ async function start(){
     const args=new URLSearchParams(window.location.hash.slice(1))
     const code=args.get('visit')
     if(!code||code.length>input.maxLength)return
+    if(navigating&&destinations.open)destinations.close()
     if(!destinations.open)choose()
     input.value=code
     const pose=args.get('view')?.split(',').map(Number)

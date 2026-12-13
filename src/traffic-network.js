@@ -3,7 +3,7 @@ import {drivable} from './driving.js'
 import {laneOffset,turnAllowed} from './road-rules.js'
 
 const rank={motorway:6,trunk:5,primary:4,secondary:3,tertiary:2,residential:1,living_street:1,service:0}
-const speeds={motorway:25,trunk:19,primary:13.4,secondary:12,tertiary:11,residential:8.6,living_street:5,service:5}
+const speeds={motorway:30,trunk:24,primary:16,secondary:14,tertiary:12,residential:9.4,living_street:5,service:5}
 const segmentDistance=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z)
 const label=(x,z)=>Math.round(x*2)+','+Math.round(z*2)
 const cross=(ax,az,bx,bz)=>ax*bz-az*bx

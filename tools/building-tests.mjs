@@ -23,6 +23,14 @@ const candidates=[...extra,make(rect(.205,.199,.08,.055)),make(rect(.218,.1,.01,
   make(rect(.47,.47,.02,.02)),make(rect(.62,.53,.04,.04)),make(rect(1.02,.5,.01,.01))]
 assert.equal(fillGaps(original,candidates),2)
 assert.deepEqual(original,[courtyard,house,outline,candidates[3],candidates[4]])
+const road={kind:'residential',pts:[[.15,.23],[.6,.23]]}
+assert.equal(fillGaps([],[house],[road]),0)
+assert.equal(fillGaps([],[house],[{...road,pts:[[.22,.21],[.6,.23]]}]),0)
+for(const flag of ['bridge','driveway','tunnel','label']){
+  assert.equal(fillGaps([],[house],[{...road,[flag]:true}]),1)
+}
+assert.equal(fillGaps([],[{...house,minHeight:6}],[road]),1)
+assert.equal(fillGaps([],[house],[{...road,pts:[[.15,.26],[.6,.26]]}]),1)
 const bungalow=profile({...extra[0],poly:rect(0,0,10,8)},()=>10)
 assert.ok(bungalow.rise>0&&!bungalow.shed)
 assert.equal(bungalow.peak,14.5)

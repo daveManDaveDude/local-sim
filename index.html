@@ -27,6 +27,10 @@
     <button id="full" class="glass icon" title="Fullscreen" aria-label="Toggle fullscreen"><i data-lucide="maximize"></i></button>
   </div>
 </header>
+<div class="glass" id="sat-nav">
+  <button id="nav-start" title="Sat nav (N)" aria-label="Sat nav"><i data-lucide="navigation"></i><span><b id="nav-instruction" hidden></b><strong id="nav-title">Sat nav</strong><small id="nav-detail" hidden></small></span></button>
+  <button id="nav-stop" hidden title="End navigation" aria-label="End navigation"><i data-lucide="x"></i></button>
+</div>
 <section class="telemetry">
   <div class="street"><i data-lucide="map-pin"></i><h2 id="street"></h2></div>
   <div class="coords"><span id="latlon"></span><span id="altitude"></span></div>
@@ -50,6 +54,7 @@
     <div><b id="gear">D</b><strong id="speed">0</strong><span>mph</span></div>
     <div class="power-track"></div>
     <small id="surface">Road</small>
+    <button id="garage-button" title="Change car (V)" aria-label="Choose car" aria-haspopup="dialog"><i data-lucide="car"></i><b id="car-name">Apex GT</b><i data-lucide="chevron-up"></i></button>
   </div>
   <div class="drive-tip"><span><kbd>Space</kbd> Brake</span><span><kbd>C</kbd> Recover</span></div>
 </div>
@@ -67,6 +72,11 @@
 <div id="credits"><a href="https://openfreemap.org/" target="_blank" rel="noreferrer">OpenFreeMap</a> · <a href="https://openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a> · Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> · <button id="sources" title="Current terrain and roads · Source details">Terrain &amp; credits</button></div>
 <button id="tile-state" class="glass" role="status" hidden></button>
 <div id="toast" role="status"></div>
+<dialog id="garage" aria-labelledby="garage-title">
+  <div class="panelhead"><div><small>GARAGE</small><h2 id="garage-title">Choose your car</h2></div><button class="icon close" aria-label="Close"><i data-lucide="x"></i></button></div>
+  <div id="car-list"></div>
+  <p>Click a car or press 1, 2 or 3 to switch here at a standstill. Press Esc to cancel.</p>
+</dialog>
 <dialog id="destinations" aria-labelledby="travel-title">
   <div class="panelhead"><div><small><img src="/mark.svg" alt="" width="24" height="24"> WORLD EXPLORER</small><h2 id="travel-title">Where would you like to go?</h2></div><button class="icon close" aria-label="Close"><i data-lucide="x"></i></button></div>
   <form id="postcode-form" autocomplete="off">
@@ -74,6 +84,10 @@
     <div><i data-lucide="search"></i><input id="postcode-input" type="search" placeholder="Eiffel Tower, Paris" aria-controls="match-list" maxlength="160" enterkeyhint="search" spellcheck="false" aria-describedby="postcode-status" required><button id="travel" type="submit">Search</button></div>
     <p id="postcode-status" aria-live="polite">Search worldwide. Add a country to narrow down a postcode.</p>
   </form>
+  <div id="nav-options" hidden>
+    <button id="nav-pick"><i data-lucide="map-pin"></i> Pick on the local map</button>
+    <p>Nearby routes use loaded roads. For other routes, your start and destination go to the OSRM routing service.</p>
+  </div>
   <section id="matches" class="dest-list" hidden aria-labelledby="match-heading">
     <div class="match-head"><h3 id="match-heading">Search results</h3><button id="clear-matches" type="button">Quick trips</button></div>
     <div id="match-list"></div>
@@ -130,6 +144,8 @@
   <div class="panelhead"><h2>Explorer guide</h2><button class="icon close" aria-label="Close"><i data-lucide="x"></i></button></div>
   <div class="guide-body">
     <div class="keys">
+      <div>Sat nav in Drive <kbd>N</kbd></div>
+      <div>Choose car in Drive <kbd>V</kbd></div>
       <div>Drive / recover <kbd>C</kbd></div>
       <div>Accelerate / reverse <span><kbd>W</kbd><kbd>S</kbd></span></div>
       <div>Steer <span><kbd>A</kbd><kbd>D</kbd></span></div>
@@ -150,8 +166,9 @@
     <p>Press L to search worldwide. Choose a suggestion with the arrow keys and Enter, or click a result. Try Eiffel Tower, Statue of Liberty or London Eye to fly to a viewpoint. You can also enter a road and town, a postal code with a country, or decimal coordinates such as 48.8584, 2.2945. Use negative numbers for south or west. R returns to your starting point. The simulator loads neighbouring areas ahead of you, then releases distant areas. Press M to find nearby streets and landmarks. Choose a highlighted landmark to fly to a viewpoint.</p>
     <p>Walk lands on a nearby mapped route where available. On touchscreens use the joystick and swipe to look. Use Photos on the map to search Panoramax around your current position. Availability varies by street.</p>
     <h3 class="traffic-title"><label for="traffic">Road traffic</label><span><kbd>T</kbd> <input type="checkbox" id="traffic" checked></span></h3>
+    <p>In Drive, press N to search or choose a point on the map. Follow the cyan arrows to the nearest reachable road. The panel shows the next instruction and miles remaining. Missing a turn triggers a new route. Routes beyond the loaded roads use <a href="https://project-osrm.org/">OSRM</a> and OpenStreetMap. For simulation only.</p>
     <p id="traffic-status"></p>
-    <p>Cars use the local driving side and slow for turns, queues and crossing traffic. Traffic is simulated. Junction priorities and speeds are estimates where the map is incomplete. Signal timings are unavailable.</p>
+    <p>Cars keep to the local driving side, including on divided roads. Lane counts and bridge heights are estimated where needed. Cars slow for turns, queues and crossing traffic. Traffic is simulated. Junction priorities and speeds are estimates where the map is incomplete. Signal timings are unavailable.</p>
     <h3>Terrain and roads</h3>
     <p id="active-source"></p>
     <p>Driving side comes from <a href="https://github.com/rapideditor/country-coder">country-coder</a>. Road connections and restrictions use Overture Maps where available.</p>
@@ -162,7 +179,7 @@
     <p>Name suggestions and searches use <a href="https://github.com/komoot/photon">Photon</a> with data from © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Landmark views face the mapped site. Model availability varies. A road match represents one mapped section. Coordinates are parsed locally.</p>
     <p>The <a href="https://3dmr.eu/">3D Model Repository</a> receives a rounded location to find nearby community models. Placement and orientation are approximate. Models are centred, rotated and fitted to the terrain. The London Eye uses a built-in model.</p>
     <h3>How accurate is the scene?</h3>
-    <p>Roads come from Overture or OpenStreetMap. Building footprints use OpenStreetMap, supplemented with Overture data where available. If Overture is unavailable, the browser checks building tiles from this session and alternative worldwide services. Some areas have incomplete coverage. Some outlines and heights are estimated from aerial imagery. Terrain and building heights vary in resolution. Roofs, windows, parked vehicles, lamps, gardens, trees and road widths include estimates. Access in the simulator does not indicate public rights of way.</p>
+    <p>Roads come from Overture or OpenStreetMap. Each area uses OpenStreetMap buildings first. Overture, Milleleaf and VIDA fill gaps in that order. The browser checks all three even when the main service works. Some areas have incomplete coverage. Some outlines and heights are estimated from aerial imagery. Terrain and building heights vary in resolution. Roofs, windows, parked vehicles, lamps, gardens, trees and road widths include estimates. Access in the simulator does not indicate public rights of way.</p>
     <h3>Open data and credits</h3>
     <p>Roads and buildings use <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> data, including © OpenStreetMap contributors and Microsoft building footprints. Additional outlines come from <a href="https://huggingface.co/datasets/milleleaf/world-buildings">Milleleaf World Buildings</a> (Overture) and <a href="https://source.coop/vida/google-microsoft-osm-open-buildings">VIDA</a> (Google Open Buildings, Microsoft and OpenStreetMap). Other buildings, land cover and backup roads come from <a href="https://openfreemap.org/">OpenFreeMap</a>, © <a href="https://openmaptiles.org/">OpenMapTiles</a> and OpenStreetMap contributors. Detail varies by area. Postcodes locate approximate centres. <a href="https://postcodes.io/docs/licences/">Postcodes.io</a> uses OS, Royal Mail, National Statistics and National Records of Scotland data. Northern Ireland postcodes are free for non-commercial use. Commercial use requires an NI Land &amp; Property Services licence.</p>
     <p>Terrain uses <a href="https://mapterhorn.com/attribution/">© Mapterhorn and its data providers</a>. Backup elevations use <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles</a> via AWS, including © Environment Agency copyright and/or database right 2015, Copernicus EU-DEM, USGS and NOAA. All rights reserved. Contains Ordnance Survey, National Statistics and NRS data © Crown copyright and database right 2025. Contains Royal Mail data © Royal Mail copyright and database right 2025.</p>

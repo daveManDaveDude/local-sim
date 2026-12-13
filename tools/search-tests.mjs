@@ -8,6 +8,22 @@ for(const input of ['Wright’s Lane, Torquay','Rua Augusta, Lisboa','東京','B
   assert.equal(isNameSearch(input),true,input)
 
 const point=(coordinates,properties)=>({geometry:{type:'Point',coordinates},properties})
+const postal=(name,country,xy)=>point(xy,{type:'other',osm_key:'place',osm_value:'postcode',name,country})
+assert.ok(canSuggest('90210'))
+assert.ok(canSuggest('100-0001'))
+const codes=placeMatches([
+  point([-118.41,34.1],{name:'Example business',type:'house',postcode:'90210'}),
+  postal('902101','Nigeria',[7,9]),
+  postal('90210','United States',[-118.41,34.1]),
+  postal('90210','Thailand',[100.5,7.2])
+],'90210')
+assert.deepEqual(codes.map(c=>[c.kind,c.postcode,c.subtitle]),[
+  ['Postcode','90210','United States'],['Postcode','90210','Thailand']
+])
+for(const [input,code] of [['100-0001, Japan','100-0001'],['Canada H2Y 1C6','H2Y 1C6'],['2000 Australia','2000']]){
+  const results=placeMatches([postal('20001','Other',[1,1]),postal(code,'Match',[2,2])],input)
+  assert.equal(results[0].postcode,code)
+}
 for(const code of ['sw1','SW1A 2A','SW1A 2AA','48.85,2','−3.35','44','W1A'])
   assert.equal(canSuggest(code),false,code)
 assert.ok(canSuggest('Колизей'))

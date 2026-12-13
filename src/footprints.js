@@ -11,21 +11,33 @@ function bounds({poly}){
   return {left,top,right,bottom}
 }
 const side=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+const inside=(p,t)=>contains(t.poly,...p)&&!t.holes?.some(h=>contains(h,...p))
+const cuts=(p,q,r,s)=>side(p,q,r)*side(p,q,s)<0&&side(r,s,p)*side(r,s,q)<0
 function overlaps(a,b){
-  const inside=(p,t)=>contains(t.poly,...p)&&!t.holes?.some(h=>contains(h,...p))
   if(a.poly.some(p=>inside(p,b))||b.poly.some(p=>inside(p,a)))return true
   // Also catch two intersecting edges with no vertex in the other footprint.
   for(let i=0,j=a.poly.length-1;i<a.poly.length;j=i++){
     const p=a.poly[j],q=a.poly[i]
     for(let u=0,v=b.poly.length-1;u<b.poly.length;v=u++){
       const r=b.poly[v],s=b.poly[u]
-      if(side(p,q,r)*side(p,q,s)<0&&side(r,s,p)*side(r,s,q)<0)return true
+      if(cuts(p,q,r,s))return true
     }
   }
   return false
 }
 
-export function fillGaps(buildings,extra){
+// An image-derived roof can be displaced onto a through road. Avoid
+// turning it into a solid obstacle. Driveways can end inside garages.
+const throughRoads=new Set(['motorway','trunk','primary','secondary','tertiary','residential','living_street'])
+function blocks(b,a,c){
+  if(inside(a,b)||inside(c,b))return true
+  const ring=b.poly
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++)
+    if(cuts(a,c,ring[j],ring[i]))return true
+  return false
+}
+
+export function fillGaps(buildings,extra,roads=[]){
   if(!extra.length)return 0
   const bins=new Map()
   function visit(b,fn){
@@ -41,6 +53,17 @@ export function fillGaps(buildings,extra){
       bins.get(id).push(record)
     })
   }
+  const routes=new Map()
+  for(const road of roads){
+    if(road.bridge||road.tunnel||road.label||road.driveway||road.closed||!throughRoads.has(road.kind))continue
+    for(let i=1;i<road.pts.length;i++){
+      const line=[road.pts[i-1],road.pts[i]]
+      visit(bounds({poly:line}),id=>{
+        if(!routes.has(id))routes.set(id,[])
+        routes.get(id).push(line)
+      })
+    }
+  }
   for(const b of buildings)index(b)
   let added=0
   for(const b of extra){
@@ -48,7 +71,7 @@ export function fillGaps(buildings,extra){
     if(box.right<=0||box.left>=1||box.bottom<=0||box.top>=1)continue
     const duplicate=visit(box,id=>bins.get(id)?.some(o=>
       box.right>o.left&&o.right>box.left&&box.bottom>o.top&&o.bottom>box.top&&overlaps(b,o.b)))
-    if(duplicate)continue
+    if(duplicate||!(b.minHeight>0)&&visit(box,id=>routes.get(id)?.some(([a,c])=>blocks(b,a,c))))continue
     buildings.push(b)
     index(b)
     added++

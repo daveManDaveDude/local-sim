@@ -33,7 +33,7 @@ export async function savedBuildings(key,decode){
 
 // Both archives use Web Mercator XYZ. VIDA covers areas without height
 // measurements. Milleleaf provides newer Overture outlines with heights.
-// The index is fetched only after the standard hosts and page cache fail.
+// Share the index across all tiles on a trip, including healthy primary tiles.
 const indexURL='https://huggingface.co/datasets/milleleaf/world-buildings/resolve/main/index.json'
 const globalURL='https://data.source.coop/vida/google-microsoft-osm-open-buildings/pmtiles/goog_msft_osm.pmtiles'
 const regionURL=/^https:\/\/huggingface\.co\/buckets\/(?:milleleaf|alreadyopen)\/world-buildings\/resolve\/v\/[\w.-]+\/[\w.-]+\.pmtiles$/
@@ -61,7 +61,7 @@ function decodePart(bytes,regional,scale,dx,dy,records){
         area+=poly[j][0]*poly[i][1]-poly[j][1]*poly[i][0]
       const height=p.height>0&&p.height<1100?p.height:null
       pieces.push({poly,holes:inner.map(project).filter(r=>r.length>2),height,
-        minHeight:0,extra:true,flat:p.roof_shape==='flat'})
+        minHeight:0,extra:true,provider:regional?'Milleleaf':'VIDA',flat:p.roof_shape==='flat'})
     }
     // A house crossing a child tile boundary may appear in both buffers.
     // Prefer the more complete geometry before testing against the basemap.
@@ -74,40 +74,84 @@ function decodePart(bytes,regional,scale,dx,dy,records){
 export function buildingFallback(signal,open=groupedArchive,request=fetch){
   const readers=new Map()
   let index
+  async function retry(operation){
+    try{return await operation()}
+    catch(error){
+      signal.throwIfAborted()
+      if(error.permanent)throw error
+      await new Promise(resolve=>setTimeout(resolve,300))
+      signal.throwIfAborted()
+      return operation()
+    }
+  }
   async function regions(){
     const response=await request(indexURL,{credentials:'omit',referrerPolicy:'no-referrer',
-      signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])})
-    if(!response.ok)throw Error('Building region index unavailable')
+      signal:AbortSignal.any([signal,AbortSignal.timeout(8500)])})
+    if(!response.ok)throw Object.assign(Error('Building region index unavailable'),
+      {permanent:response.status>=400&&response.status<500})
     const data=await response.json()
     return data.regions.filter(r=>r.source==='overture'&&regionURL.test(r.tiles)&&
       r.bbox?.length===4&&r.bbox.every(Number.isFinite))
   }
-  async function load(url,z,x,y,regional){
+  function getReader(url){
     if(!readers.has(url)){
       const reader=open(url,signal)
-      readers.set(url,reader.getHeader().then(h=>({reader,max:h.maxZoom})))
-    }
-    const {reader,max}=await readers.get(url)
-    const level=regional?Math.min(z+2,max):Math.min(z,max)
-    const scale=2**(level-z)
-    const jobs=[],records=new Map()
-    for(let i=Math.floor(x*scale);i<(x+1)*scale;i++)for(let j=Math.floor(y*scale);j<(y+1)*scale;j++){
-      jobs.push(reader.getZxy(level,i,j,signal).then(tile=>{
-        if(tile)decodePart(tile.data,regional,scale,i-x*scale,j-y*scale,records)
+      readers.set(url,reader.getHeader().then(h=>({reader,max:h.maxZoom})).catch(error=>{
+        readers.delete(url)
+        throw error
       }))
     }
-    await Promise.allSettled(jobs)
+    return readers.get(url)
+  }
+  async function load(url,z,x,y,regional,tileSignal){
+    tileSignal.throwIfAborted()
+    const {max}=await retry(()=>getReader(url))
+    const level=regional?Math.min(z+2,max):Math.min(z,max)
+    const scale=2**(level-z)
+    const records=new Map()
+    let pending=[]
+    for(let i=Math.floor(x*scale);i<(x+1)*scale;i++)for(let j=Math.floor(y*scale);j<(y+1)*scale;j++){
+      pending.push([i,j])
+    }
+    // A failed directory can remain in the PMTiles reader. Reopen it and
+    // retry only missing child requests together so their ranges still merge.
+    for(let attempt=0;attempt<2;attempt++){
+      tileSignal.throwIfAborted()
+      const handle=getReader(url)
+      const {reader}=await handle
+      const jobs=pending.map(async([i,j])=>{
+        const tile=await reader.getZxy(level,i,j,tileSignal)
+        if(tile)decodePart(tile.data,regional,scale,i-x*scale,j-y*scale,records)
+      })
+      const results=await Promise.allSettled(jobs)
+      tileSignal.throwIfAborted()
+      pending=pending.filter((_,i)=>results[i].status==='rejected')
+      if(!pending.length)break
+      if(readers.get(url)===handle)readers.delete(url)
+      if(!attempt)await new Promise(resolve=>setTimeout(resolve,300))
+      signal.throwIfAborted()
+    }
     return Array.from(records.values()).flatMap(r=>r.pieces)
   }
-  async function localRegions(z,x,y){
-    index??=regions()
+  async function localRegions(z,x,y,tileSignal){
+    // Share in-flight lookups, but never keep a rejected index for the trip.
+    index??=retry(regions).catch(error=>{
+      if(!error.permanent)index=null
+      throw error
+    })
     const matches=(await index).filter(r=>intersects(r.bbox,z,x,y))
-    const chunks=await Promise.allSettled(matches.map(r=>load(r.tiles,z,x,y,true)))
+    const chunks=await Promise.allSettled(matches.map(r=>load(r.tiles,z,x,y,true,tileSignal)))
     return chunks.flatMap(r=>r.value||[])
   }
-  return async (z,x,y)=>{
-    signal.throwIfAborted()
-    const [region,world]=await Promise.allSettled([localRegions(z,x,y),load(globalURL,z,x,y,false)])
+  return async (z,x,y,tileSignal=signal)=>{
+    tileSignal.throwIfAborted()
+    // A slow optional archive must not block an otherwise complete street.
+    // Keep results from either service that finished before the cutoff.
+    const stop=new Promise(resolve=>tileSignal.addEventListener('abort',()=>resolve([]),{once:true}))
+    const [region,world]=await Promise.allSettled([
+      Promise.race([localRegions(z,x,y,tileSignal),stop]),
+      Promise.race([load(globalURL,z,x,y,false,tileSignal),stop])
+    ])
     signal.throwIfAborted()
     const extra=[...region.value||[],...world.value||[]]
     if(!extra.length)return null

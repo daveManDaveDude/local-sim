@@ -18,6 +18,11 @@ try{
     await page.route('**/buildings.pmtiles*',r=>r.abort())
   }
   const fallback=process.argv.includes('--no-buildings')
+  let indexRequests=0
+  if(process.argv.includes('--drop-index')){
+    await page.route('https://huggingface.co/datasets/milleleaf/world-buildings/resolve/main/index.json',
+      route=>++indexRequests===1?route.abort():route.continue())
+  }
   const shot=name=>page.screenshot({path:'sources/check-'+(fallback?'fallback-':mirror?'mirror-':'')+name+'.jpg',quality:90})
   async function ready(){
     await page.waitForFunction(()=>document.querySelector('#postcode-status.error')||!document.querySelector('#destinations').open&&
@@ -63,6 +68,7 @@ try{
     // neighbourhood must keep its mapped outlines and visible streets.
     assert.ok(Number(rural.extra)>250,JSON.stringify(rural))
     if(fallback)assert.equal(rural.buildingSource,'alternate')
+    if(process.argv.includes('--drop-index'))assert.ok(indexRequests>=2)
     if(mirror)assert.equal(rural.buildingSource,'mirror')
     await page.click('#fly')
     await page.click('#home')

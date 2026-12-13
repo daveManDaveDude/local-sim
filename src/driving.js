@@ -1,3 +1,4 @@
+import {vehicleFor,maxSpeed} from './vehicles.js'
 import {laneOffset} from './road-rules.js'
 import {clamp,project} from './geo.js'
 
@@ -28,19 +29,30 @@ export function hitsParked(x,z,heading,parked){
   return false
 }
 
-export function obstruction(view,x,z,heading){
+function surfaceY(view,x,z,ref){
+  return view.driveHeight?view.driveHeight(x,z,ref):view.height(x,z)
+}
+// The land-cover and road layers come from independent maps. A water
+// polygon can extend over the road surface at fords, culverts and quays.
+export function openWater(view,x,z,level){
+  if(!view.water(x,z))return false
+  const road=view.roadAt(x,z,level)
+  return !road||!drivable(road)
+}
+export function obstruction(view,x,z,heading,ref){
   const a=sin(heading),b=cos(heading)
-  const level=view.height(x,z)
+  const level=surfaceY(view,x,z,ref)
+  if(typeof ref==='number'&&Math.abs(level-ref)>.94)return 'slope'
   for(const f of [1.98,0,-1.98]){
     for(const side of [-.86,.86,0]){
       const u=x+f*a+side*b,v=z-f*b+side*a
       if(!view.ready(u,v))return 'edge'
       if(view.inside(u,v))return 'building'
-      if(Math.abs(view.height(u,v)-level)>.32+.65*Math.hypot(f,side))return 'slope'
+      if(Math.abs(surfaceY(view,u,v,level)-level)>.32+.65*Math.hypot(f,side))return 'slope'
     }
-    if(view.water(x+f*a,z-f*b))return 'water'
+    if(openWater(view,x+f*a,z-f*b,level))return 'water'
   }
-  if(view.traffic?.occupied(x,z,heading))return 'traffic'
+  if(view.traffic?.occupied(x,z,heading,level))return 'traffic'
   return view.parked(x,z,heading)?'parked':''
 }
 
@@ -76,15 +88,15 @@ export function findStart(view,x,z,heading,name=''){
         if(s.road.oneway&&s.road.oneway!==dir)continue
         const h=dir===1?p.heading:p.heading+Math.PI
         const u=centreX+cos(h)*lane,v=centreZ+sin(h)*lane
-        if(obstruction(view,u,v,h))continue
+        if(obstruction(view,u,v,h,s.road))continue
         let value=cost+(1-cos(h-heading))*2.4
         for(const dist of [4,9,16,26]){
           const px=u+sin(h)*dist,pz=v-cos(h)*dist
-          if(obstruction(view,px,pz,h)){value+=dist<=4?35:dist<=9?18:5;break}
+          if(obstruction(view,px,pz,h,s.road)){value+=dist<=4?35:dist<=9?18:5;break}
           if(!view.roadAt(px,pz)){value+=dist<=9?10:2;break}
           value-=2
         }
-        if(value<score){score=value;best={x:u,z:v,heading:h}}
+        if(value<score){score=value;best={x:u,z:v,heading:h,level:surfaceY(view,u,v,s.road)}}
       }
     }
   }
@@ -93,9 +105,9 @@ export function findStart(view,x,z,heading,name=''){
 
 // Use four tyre contact points so a crossfall banks the body and a crest
 // doesn't swing the camera down as soon as the front axle clears it.
-export function contact(view,x,z,heading){
+export function contact(view,x,z,heading,ref){
   const a=sin(heading),b=cos(heading)
-  const level=(side,f)=>view.height(x+side*b+f*a,z+side*a-f*b)
+  const level=(side,f)=>surfaceY(view,x+side*b+f*a,z+side*a-f*b,ref)
   const fl=level(-halfTrack,axle),fr=level(halfTrack,axle)
   const rl=level(-halfTrack,-axle),rr=level(halfTrack,-axle)
   return {y:(fl+fr+rl+rr)/4,pitch:Math.atan((fl+fr-rl-rr)/(4*axle)),
@@ -103,10 +115,10 @@ export function contact(view,x,z,heading){
 }
 
 export function mount(view,player,at){
-  const pose=contact(view,at.x,at.z,at.heading)
+  const pose=contact(view,at.x,at.z,at.heading,at.level)
   Object.assign(player,at,{fly:false,alt:1.25,pitch:0,drive:{
     speed:0,steer:0,spin:0,braking:false,reverseDelay:0,pose,
-    road:view.roadAt(at.x,at.z),tilt:0,lean:0,blocked:'',
+    road:view.roadAt(at.x,at.z,pose.y),tilt:0,lean:0,blocked:'',
     yaw:at.heading,orbit:0,lift:0,zoom:1,grade:pose.pitch,lookTime:0
   }})
 }
@@ -114,6 +126,7 @@ export function mount(view,player,at){
 export function stepCar(view,p,control,dt){
   const car=p.drive
   const {brake,throttle,turn,looking}=control
+  const spec=vehicleFor(p),max=maxSpeed(spec)
   const before=car.speed
   car.blocked=''
   car.braking=brake||throttle<0&&before>=0
@@ -125,29 +138,30 @@ export function stepCar(view,p,control,dt){
     const h=Math.min(left,1/90)
     left-=h
     let v=car.speed
-    const limit=loose?8.5:33
+    const limit=loose?spec.loose*.44704:max
     const drag=.8+v*v*.003+(loose?1.45:0)
     const opposite=throttle*v<0
     if(brake||opposite){
-      v=approach(v,0,h*(brake?13:9.8))
+      v=approach(v,0,h*(brake?spec.brakes:9.8))
       if(opposite&&throttle<0)car.reverseDelay=.24
     }else if(throttle&&!(throttle<0&&car.reverseDelay>0)){
-      const power=throttle>0?6.6:4.5
+      const power=throttle>0?spec.power:4.5
       const slope=sin(car.pose.pitch)*5
       v+=(power*throttle-slope*Math.abs(throttle))*h
     }
     if(throttle>=0)car.reverseDelay=0
     else car.reverseDelay=Math.max(0,car.reverseDelay-h)
-    v=approach(v,0,h*(drag+(Math.abs(v)>limit?9:0)))
-    v=clamp(v,-8,33)
-    const steerLimit=.57/(1+.019*v*v)
+    const slowing=loose&&car.speed>limit
+    v=approach(v,0,h*(drag+(slowing?9:0)))
+    v=clamp(v,-8,slowing?max:limit)
+    const steerLimit=.57*spec.steering/(1+.019*v*v)
     car.steer=approach(car.steer,clamp(turn,-1,1)*steerLimit,h*(turn?1.65:2.5))
     const d=v*h,delta=Math.tan(car.steer)*d/(axle*2)
     if(d){
       const mid=p.heading+delta/2
       const x=p.x+sin(mid)*d+cos(mid)*axle*delta
       const z=p.z-cos(mid)*d+sin(mid)*axle*delta
-      const hit=obstruction(view,x,z,p.heading+delta)
+      const hit=obstruction(view,x,z,p.heading+delta,car.pose.y)
       if(hit){
         car.blocked=hit
         car.speed=0
@@ -159,8 +173,8 @@ export function stepCar(view,p,control,dt){
     }
     car.speed=v
   }
-  car.road=view.roadAt(p.x,p.z)
-  car.pose=contact(view,p.x,p.z,p.heading)
+  car.road=view.roadAt(p.x,p.z,car.pose.y)
+  car.pose=contact(view,p.x,p.z,p.heading,car.pose.y)
   const acceleration=(car.speed-before)/Math.max(.01,dt)
   car.tilt=ease(car.tilt,clamp(acceleration*.004,-.04,.022),9,dt)
   car.lean=ease(car.lean,clamp(car.steer*car.speed**2*.0023,-.052,.052),8,dt)
@@ -190,7 +204,7 @@ export function chase(view,p,aspect){
       y=Math.max(d.pose.y+3.6,targetY+span*.45)
       break
     }
-    const clearance=view.height(x,z)+.54
+    const clearance=surfaceY(view,x,z,d.pose.y)+.54
     y=Math.max(y,targetY+(clearance-targetY)*distance/step)
   }
   const pitch=Math.atan2(targetY-y,span)+.1*clamp((span-5)/3,0,1)

@@ -56,6 +56,20 @@ for(const [x,y] of [[0,4783],[11970,10003],[16383,8362]]){
 }
 const worldOnly=buildingFallback(signal,fake,missing)
 assert.equal((await worldOnly(14,1315,3476)).providers,'VIDA')
+// Simulate a temporary failure at each level of the indexed archive.
+// A reader with a failed directory cannot recover without being reopened.
+let indexes=0,archives=0
+const intermittent=buildingFallback(signal,url=>{
+  if(!url.includes('huggingface'))return fake(url)
+  archives++
+  if(archives===1)return offline()
+  if(archives===2)return {...fake(url),getZxy:missing}
+  return fake(url)
+},()=>++indexes===1?missing():index())
+const retried=await intermittent(14,7200,4000)
+assert.equal(retried.data.extra.length,17)
+assert.equal(indexes,2)
+assert.equal(archives,3)
 const nowhere=buildingFallback(signal,offline,missing)
 const outage=overtureArchives(signal,offline,missing,nowhere)
 assert.equal(await query(outage),null)
@@ -81,7 +95,22 @@ const empty=overtureArchives(controller.signal,()=>({
 assert.equal((await query(empty,3333,5555)).source,'session')
 assert.equal(await query(empty),null)
 const live=overtureArchives(controller.signal,good,catalog,nowhere)
-assert.equal((await query(live)).source,'live')
+const primary=await query(live)
+assert.equal(primary.source,'live')
+// A healthy primary tile keeps its own geometry and gains only the
+// non-overlapping outlines from regional and worldwide archives.
+const combined=[...primary.data.extra]
+const extras=(await rescue(14,2400,5000)).data.extra
+assert.equal(fillGaps(combined,[...primary.data.extra,...extras]),17)
+assert.equal(fillGaps(combined,extras),0)
+assert.equal(combined[0].height,8)
+assert.equal(combined.filter(b=>b.provider==='Milleleaf').length,16)
+assert.equal(combined.filter(b=>b.provider==='VIDA').length,1)
+const cutoff=new AbortController()
+const stalled=buildingFallback(signal,fake,()=>new Promise(()=>{}))
+const partial=stalled(14,2400,5000,cutoff.signal)
+setTimeout(()=>cutoff.abort(),10)
+assert.equal((await partial).providers,'VIDA')
 assert.equal((await query(outage)).source,'session')
 controller.abort()
 await assert.rejects(query(outage),{name:'AbortError'})

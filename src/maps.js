@@ -34,6 +34,25 @@ export function createMap() {
     c.setTransform(1,0,0,1,0,0)
     c.fillStyle='#18252d';c.fillRect(0,0,w,h)
     stream.paint(c,sx,sy)
+    if(stream.route&&player.drive){
+      const {points,distances,progress}=stream.route
+      c.save()
+      c.beginPath()
+      c.moveTo(sx(player.x),sy(player.z))
+      for(let i=1;i<points.length;i++){
+        if(distances[i]<=progress)continue
+        c.lineTo(sx(points[i].x),sy(points[i].z))
+        if(distances[i]>progress+4000)break
+      }
+      c.lineJoin='round'
+      c.strokeStyle='#102532';c.lineWidth=large?17:12;c.stroke()
+      c.strokeStyle='#43f5ff';c.lineWidth=large?11:7;c.stroke()
+      const end=points.at(-1)
+      c.beginPath();c.arc(sx(end.x),sy(end.z),large?15:11,0,TAU)
+      c.fillStyle='#43f5ff';c.fill()
+      c.lineWidth=4;c.strokeStyle='#102532';c.stroke()
+      c.restore()
+    }
     const labels=[...names.entries()].sort(([,a],[,b])=>b.len-a.len)
     c.textAlign='center';c.textBaseline='middle'
     c.lineJoin='round';c.lineWidth=5

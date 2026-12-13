@@ -90,7 +90,7 @@ export function placeMatches(features,query=''){
 // Match the last responses locally on every edit. Only submit longer
 // free-text queries to the network after the user has paused typing.
 export function canSuggest(text){
-  if(/^\d{4,10}(-\d{2,4})?$/.test(text.trim()))return true
+  if(/^(?:\d{4,10}|\d{2,5}[- ]\d{2,4})$/.test(text.trim()))return true
   if(!isNameSearch(text)||text.trim().length<3||!/\p{L}/u.test(text))return false
   if(/^[a-z]{1,2}\d[a-z\d]?(?:\d[a-z]{0,2})?$/i.test(text.replace(/\s/g,'')))return false
   return !/^[\d\s+−.,°-]+[nsew]?$/i.test(text)

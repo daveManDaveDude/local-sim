@@ -1,9 +1,9 @@
 {
   "name": "local-sim2",
   "version": "1.0.0",
-  "description": "World Explorer with landmark, place, road and UK postcode search and streamed 3D neighbourhoods",
+  "description": "World Explorer with landmark, place, road and postal code search and streamed 3D neighbourhoods",
   "scripts": {
-    "test": "node tools/postcode-check.mjs && node tools/search-tests.mjs && node tools/drive-tests.mjs && node tools/traffic-tests.mjs && node tools/verify.mjs && node tools/terrain-tests.mjs && node tools/building-tests.mjs && node tools/building-backup-tests.mjs && node tools/landmark-tests.mjs",
+    "test": "node tools/postcode-check.mjs && node tools/search-tests.mjs && node tools/drive-tests.mjs && node tools/traffic-tests.mjs && node tools/navigation-tests.mjs && node tools/verify.mjs && node tools/terrain-tests.mjs && node tools/building-tests.mjs && node tools/building-backup-tests.mjs && node tools/landmark-tests.mjs",
     "dev": "vite",
     "build": "vite build && node tools/portable.mjs",
     "preview": "vite preview",
@@ -15,6 +15,7 @@
     "check:landmark-search": "node tools/landmark-search-check.mjs && node tools/landmark-search-check.mjs --portable",
     "check:landmarks": "node tools/landmark-check.mjs",
     "check:scenery": "node tools/scenery-check.mjs cliff london paris rome berlin",
+    "check:world-buildings": "node tools/world-buildings-check.mjs",
     "check:buildings": "node tools/building-check.mjs",
     "check:search:live": "node tools/search-check.mjs && node tools/search-check.mjs --portable",
     "check:live": "node tools/stream-check.mjs --live"

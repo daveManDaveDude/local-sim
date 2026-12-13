@@ -8,6 +8,7 @@ import {londonEye} from './london-eye.js'
 import {supportedFootprint} from './footprints.js'
 import {vectors} from './vector.js'
 import {elevations} from './elevations.js'
+import {addBridges,deckAt} from './bridges.js'
 import {grade,sampleGrid,stitch,gridSampler} from './terrain.js'
 import {drawGround} from './stream-ground.js'
 import {districts,releaseGroup} from './detail.js'
@@ -98,12 +99,21 @@ export function createStream(home,tex,onChange){
       yield* tile.geo.segments
     }
   }
-  function roadAt(x,z){
+  function driveHeight(x,z,ref){
+    const tile=get(x,z),ground=height(x,z)
+    if(!tile?.hasDecks)return ground
+    return deckAt(tile.roads.nearby(x,z),x,z,ground,ref)?.y??ground
+  }
+  function roadAt(x,z,ref){
     const tile=get(x,z)
     if(!tile)return
+    if(tile.hasDecks){
+      const deck=deckAt(tile.roads.nearby(x,z),x,z,height(x,z),ref)
+      if(deck)return deck.road
+    }
     let distance=Infinity,road
     for(const s of tile.roads.nearby(x,z)){
-      if(!drivable(s.road))continue
+      if(s.deck||!drivable(s.road))continue
       const {d}=project(s,x,z)
       if(d<=s.road.w/2+.15&&d<distance){distance=d;road=s.road}
     }
@@ -111,7 +121,7 @@ export function createStream(home,tex,onChange){
   }
   function water(x,z){
     const tile=get(x,z)
-    if(!tile?.water.length||roadAt(x,z)?.bridge)return false
+    if(!tile?.water.length)return false
     const [a,b]=frame.toTile(x,z),u=a-tile.i,v=b-tile.j
     return tile.water.some(p=>u>=p.x0&&u<=p.x1&&v>=p.z0&&v<=p.z1&&
       contains(p.poly,u,v)&&!p.holes.some(h=>contains(h,u,v)))
@@ -191,7 +201,8 @@ export function createStream(home,tex,onChange){
     }
     data.buildings=data.buildings.filter(b=>supportedFootprint(b,sample,frame.metres))
     const sources={terrain:source.name,zoom:source.zoom,spacing:frame.metres/source.pixels,roads:data.roadSource,release:data.release,
-      buildingRelease:data.buildingRelease,buildingProviders:data.buildingProviders,buildingSource:data.buildingSource,extra:data.buildings.filter(b=>b.extra).length,buildings:data.buildings.length}
+      buildingRelease:data.buildingRelease,buildingProviders:data.buildingProviders,buildingSource:data.buildingSource,
+      supplement:data.buildings.filter(b=>b.provider).length,extra:data.buildings.filter(b=>b.extra).length,buildings:data.buildings.length}
     const tile={i,j,id,sources,point,sample,data,height,metres:frame.metres,distance:entry.distance,group:new T.Group()}
     try{
       const coords=p=>point(...p)
@@ -208,6 +219,7 @@ export function createStream(home,tex,onChange){
       }
       const blocks=buildings.filter(b=>b.minHeight<2).map(b=>[b.poly,b.holes])
       tile.geo=geography({blocks,roads})
+      addBridges(tile,grid,tex)
       tile.water=data.areas.filter(area=>area.kind==='water').map(area=>{
         const {poly,holes}=area
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity
@@ -309,10 +321,10 @@ export function createStream(home,tex,onChange){
       c.restore()
     }
   }
-  function* trafficRoads(x,z){
-    for(const tile of loaded.values())if(tile.distance(x,z)<740)yield* tile.geo.roads
+  function* trafficRoads(x,z,radius){
+    for(const tile of loaded.values())if(tile.distance(x,z)<radius+70)yield* tile.geo.roads
   }
-  const traffic=createTraffic({height,ready,parked,water,inside,trafficRoads,sideAt:drivingSide})
+  const traffic=createTraffic({height,driveHeight,roadAt,ready,parked,water,inside,trafficRoads,sideAt:drivingSide})
   function animate(time,player,dt){
     let changed=traffic.update(player,dt,roadRevision)
     for(const tile of loaded.values())for(const model of tile.models)if(model.update(time,player))changed=true
@@ -341,6 +353,7 @@ export function createStream(home,tex,onChange){
     loaded.clear()
     group.removeFromParent()
   }
-  return {home,group,frame,traffic,sideAt:drivingSide,animate,landmarks,driveSegments,roadAt,water,parked,modelStatus:catalogue.status,sources:(x,z)=>get(x,z)?.sources,height,inside,nearest,names,ready,around,prepare,prepareCamera,mappedHeight,paint,status,retry,dispose}
+  function* navigationRoads(){for(const tile of loaded.values())yield* tile.geo.roads}
+  return {home,group,frame,navigationRoads,traffic,sideAt:drivingSide,animate,landmarks,driveSegments,roadAt,driveHeight,water,parked,modelStatus:catalogue.status,sources:(x,z)=>get(x,z)?.sources,height,inside,nearest,names,ready,around,prepare,prepareCamera,mappedHeight,paint,status,retry,dispose}
 }
 

@@ -3,7 +3,7 @@ import {bareGround,globalGround} from '../src/surface-model.js'
 import {grade,gridSampler,sampleGrid,stitch,resolution} from '../src/terrain.js'
 import {patchGeometry} from '../src/stream-ground.js'
 import {projection} from '../src/stream.js'
-import {decodeRoads} from '../src/vector.js'
+import {decodeRoads,connectedRoads,roadFeatures} from '../src/vector.js'
 import {fitStreets} from '../src/street-width.js'
 import {resolveLocation} from './postcodes.mjs'
 import {fixture} from './test-tiles.mjs'
@@ -45,6 +45,29 @@ assert.equal(lines[0].w,4.5)
 assert.ok(lines[0].measured&&!lines[0].bridge)
 assert.ok(lines[1].bridge)
 assert.deepEqual(lines[1].pts,[[.3125,.5],[.5,.5],[.6875,.5]])
+// Three tiles with overlapping buffers. The bridge spans 40–60% of
+// the two-tile-long feature, entirely inside the middle tile.
+for(const reverse of [false,true]){
+  function part(a,b){
+    const line={pts:[[a,.5],[b,.5]],properties:{...segment.properties,
+      road_flags:JSON.stringify([{between:[.4,.6],values:['is_bridge']}])}}
+    if(reverse)line.pts.reverse()
+    return roadFeatures(fixture(0,0,[line]))
+  }
+  const tiles=[part(.5,1.015625),part(-.015625,1.015625),part(-.015625,.5)]
+  for(let i=0;i<3;i++){
+    const result=await connectedRoads(tiles[i],async(dx,dz)=>dz?null:tiles[i+dx])
+    const bridges=result.filter(r=>r.bridge)
+    assert.equal(bridges.length,i===1?1:0)
+    if(i===1){
+      near(bridges[0].pts[0][0],reverse?.7:.3)
+      near(bridges[0].pts.at(-1)[0],reverse?.3:.7)
+    }
+  }
+  const missing=await connectedRoads(tiles[1],async()=>null)
+  assert.ok(missing.length&&missing.some(r=>r.bridge))
+}
+
 const wall=z=>({poly:[[.1,z],[.9,z],[.9,z+.1],[.1,z+.1]],minHeight:0})
 const trial=[{pts:segment.pts,kind:'residential',w:5.8},{pts:segment.pts,kind:'residential',measured:true,w:5.8}]
 fitStreets({buildings:[wall(.37),wall(.53)],roads:trial},100)

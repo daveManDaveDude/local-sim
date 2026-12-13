@@ -1,5 +1,6 @@
 import {VectorTile,classifyRings} from '@mapbox/vector-tile'
 import {PbfReader} from 'pbf'
+import {spanLengths} from './road-spans.js'
 import {fillGaps} from './footprints.js'
 import {identifyLandmarks} from './landmarks.js'
 import {fitStreets} from './street-width.js'
@@ -72,7 +73,7 @@ export function decodeTile(bytes){
         const pts=points(line,f.extent)
         if(pts.length>1)roads.push(label?{pts,kind,w,name,label:true}:{pts,kind,w,name,bridge:p.brunnel==='bridge',level:Number(p.layer)||0,
           oneway:Number(p.oneway)===-1?-1:p.oneway===1||p.oneway==='1'||p.oneway==='yes'||p.junction==='roundabout'?1:0,
-          roundabout:p.junction==='roundabout',driveway:p.service==='driveway',closed:p.access==='no'||p.access==='private'})
+          lanes:Number(p.lanes)||undefined,link:!!p.ramp,roundabout:p.junction==='roundabout',driveway:p.service==='driveway',closed:p.access==='no'||p.access==='private'})
       }
     }
   }
@@ -117,7 +118,38 @@ export function decodeTile(bytes){
 // the caller requests, and never redirect tile requests to another host.
 export function vectors(){
   const lifetime=new AbortController()
+  const supplement=buildingFallback(lifetime.signal)
   let version,read
+  // Reuse nearby road tiles for short trips and bridge reconstruction.
+  const roads=new Map()
+  function roadTile(x,y){
+    const size=2**zoom
+    if(y<0||y>=size)return
+    x=(x+size)%size
+    const key=x+'/'+y
+    if(!roads.has(key)){
+      const pending=read('transportation',x,y,roadFeatures)
+      roads.set(key,pending)
+      pending.then(value=>{if(!value&&roads.get(key)===pending)roads.delete(key)},()=>roads.delete(key))
+      if(roads.size>10)roads.delete(roads.keys().next().value)
+    }
+    return roads.get(key)
+  }
+  async function transportTile(x,y){
+    const tile=await roadTile(x,y)
+    if(!tile?.data.length)return
+    const ids=new Set()
+    const limit=AbortSignal.timeout(4000)
+    const timeout=new Promise(resolve=>limit.addEventListener('abort',()=>resolve(null),{once:true}))
+    const data=await connectedRoads(tile.data,async(dx,dy)=>{
+      if(limit.aborted||lifetime.signal.aborted)return
+      ids.add(dx+'/'+dy)
+      if(ids.size>8)return
+      const part=await Promise.race([roadTile(x+dx,y+dy),timeout])
+      if(part?.release===tile.release)return part.data
+    })
+    return {...tile,data}
+  }
   function get(url){
     const signal=AbortSignal.any([lifetime.signal,AbortSignal.timeout(15000)])
     return fetch(url,{signal,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer'})
@@ -147,14 +179,25 @@ export function vectors(){
   async function sample(tx,ty,metres){
     // Keep a complete alternative road network if the archive or its
     // release index cannot be read. Never overlay both sets of roads.
-    read??=overtureArchives(lifetime.signal)
+    // Fetch each source once. Resolve conflicts in authority order, never
+    // in network completion order, before roads, gardens and collisions.
+    read??=overtureArchives(lifetime.signal,archive,fetch,async()=>null)
+    const budget=new AbortController()
+    const tileSignal=AbortSignal.any([lifetime.signal,budget.signal])
+    const extras=supplement(zoom,tx,ty,tileSignal).catch(()=>null)
     const [data,transport,buildings]=await Promise.all([
-      basemap(tx,ty),read('transportation',tx,ty,decodeRoads),read('buildings',tx,ty,decodeBuildings)
-    ])
+      basemap(tx,ty),transportTile(tx,ty),read('buildings',tx,ty,decodeBuildings)
+    ]).catch(error=>{budget.abort();throw error})
+    // Give both alternatives their full retries if primary coverage is missing.
+    const timer=buildings?.data.extra.length?setTimeout(()=>budget.abort(),4500):null
+    const other=await extras
+    clearTimeout(timer)
     lifetime.signal.throwIfAborted()
-    const tile={...data,roadSource:'OpenFreeMap',buildingRelease:buildings?.release,buildingProviders:buildings?.providers,buildingSource:buildings?.source||'base'}
+    const tile={...data,roadSource:'OpenFreeMap',buildingRelease:buildings?.release,
+      buildingProviders:other?.providers,buildingSource:buildings?.source||other?.source||'base'}
     if(transport?.data.length)Object.assign(tile,{roads:transport.data,roadSource:'Overture',release:transport.release})
-    if(buildings)fillGaps(tile.buildings,buildings.data.extra)
+    const candidates=(buildings?.data.extra||[]).concat(other?.data.extra||[])
+    fillGaps(tile.buildings,candidates,tile.roads)
     tile.landmarks=identifyLandmarks(tile,buildings?.data.anchors||[],tx,ty)
     delete tile.attractions
     if(metres)fitStreets(tile,metres)
@@ -170,18 +213,23 @@ function rules(json){
   try{const data=JSON.parse(json);return Array.isArray(data)?data:[]}
   catch{return []}
 }
-function splitRoad(pts,p,kind,name,id,links){
+function splitRoad({pts,p,kind,name,links},{before=0,after=0}={}){
+  const id=p.id
   const access=rules(p.access_restrictions),speeds=rules(p.speed_limits),levels=rules(p.level_rules),turns=rules(p.prohibited_transitions)
   const flags=rules(p.road_flags),sizes=rules(p.width_rules),types=rules(p.road_surface)
-  const boundaries=new Set([0,1])
-  for(const rule of [...flags,...sizes,...types,...access,...speeds,...levels]){
-    for(const f of rule.between||[])if(f>0&&f<1)boundaries.add(f)
-  }
-  const stops=[...boundaries].sort((a,b)=>a-b)
   const result=[],dist=[0]
   for(let i=1;i<pts.length;i++)dist.push(dist[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]))
   const length=dist.at(-1)
   if(!length)return result
+  const total=before+length+after
+  const boundaries=new Set([0,1])
+  for(const rule of [...flags,...sizes,...types,...access,...speeds,...levels]){
+    for(const f of rule.between||[]){
+      const local=(f*total-before)/length
+      if(local>1e-8&&local<1-1e-8)boundaries.add(local)
+    }
+  }
+  const stops=[...boundaries].sort((a,b)=>a-b)
   function point(d){
     const i=dist.findIndex(n=>n>=d)
     if(i<=0)return i===0?pts[0]:pts.at(-1)
@@ -189,7 +237,7 @@ function splitRoad(pts,p,kind,name,id,links){
     return pts[i].map((v,k)=>pts[i-1][k]+t*(v-pts[i-1][k]))
   }
   for(let k=1;k<stops.length;k++){
-    const f=stops[k-1],g=stops[k],mid=(f+g)*.5
+    const f=stops[k-1],g=stops[k],mid=(before+(f+g)*.5*length)/total
     const active=r=>!r.between||(r.between[0]<=mid&&r.between[1]>=mid)
     const tags=flags.filter(active).flatMap(r=>r.values||[])
     if(tags.includes('is_tunnel')||tags.includes('is_indoor'))continue
@@ -201,13 +249,14 @@ function splitRoad(pts,p,kind,name,id,links){
     line.push(point(g*length))
     result.push({pts:line,id,name,kind,w,measured,bridge:tags.includes('is_bridge'),surface:types.find(active)?.value,
       level:levels.find(active)?.value||0,roundabout:tags.includes('is_roundabout'),links,
+      link:p.subclass==='link'||tags.includes('is_link'),lanes:Number(p.lanes)||undefined,
       driveway:p.subclass==='driveway'||p.subclass==='parking_aisle',
       ...trafficRules(access.filter(active),speeds.filter(active),turns)})
   }
   return result
 }
 
-export function decodeRoads(bytes){
+export function roadFeatures(bytes){
   const {segment:layer,connector}=new VectorTile(new PbfReader(new Uint8Array(bytes))).layers
   const pins=new Map()
   for(let i=0;i<(connector?.length||0);i++){
@@ -229,10 +278,28 @@ export function decodeRoads(bytes){
     const links=rules(p.connectors).map(ref=>pins.get(ref.connector_id)).filter(Boolean)
     for(const line of f.loadGeometry()){
       const pts=points(line,f.extent)
-      if(pts.length>1)roads.push(...splitRoad(pts,p,kind,name,p.id,links))
+      if(pts.length>1)roads.push({pts,p,kind,name,links})
     }
   }
   return roads
+}
+
+export function decodeRoads(bytes){
+  return roadFeatures(bytes).flatMap(feature=>splitRoad(feature))
+}
+
+export async function connectedRoads(features,read){
+  const spans=new Map()
+  const outside=([x,y])=>x<0||x>1||y<0||y>1
+  const jobs=[]
+  for(const feature of features){
+    const {p,pts}=feature
+    if(!p.id||!p.road_flags||!outside(pts[0])&&!outside(pts.at(-1)))continue
+    if(!rules(p.road_flags).some(r=>r.between&&r.values?.some(v=>v==='is_bridge'||v==='is_tunnel')))continue
+    jobs.push(spanLengths(feature,read).then(lengths=>spans.set(feature,lengths)))
+  }
+  await Promise.all(jobs)
+  return features.flatMap(feature=>splitRoad(feature,spans.get(feature)))
 }
 
 export function decodeBuildings(bytes){

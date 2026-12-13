@@ -5,10 +5,22 @@ import {driveSide} from '@rapideditor/country-coder'
 export function sideAt(frame,x,z){
   return driveSide(frame.position(x,z))==='left'?-1:1
 }
+// One centreline can represent an entire one-way carriageway. When lane
+// counts are missing, infer through lanes only on wide arterial roads.
+export function laneCount(road){
+  if(road.lanes>0)return clampLanes(road.lanes,road.w)
+  if(!road.oneway)return road.w>=4.45?2:1
+  if(road.link||road.roundabout||road.w<5.65)return 1
+  if(!['motorway','trunk','primary','secondary','tertiary'].includes(road.kind))return 1
+  return clampLanes(Math.round(road.w/3.6),road.w)
+}
+function clampLanes(n,w){
+  return Math.max(1,Math.min(6,Math.floor(w/2.6),Math.round(n)))
+}
 export function laneOffset(road,side){
-  if(road.oneway)return 0
-  if(road.w<4.45)return 0
-  return side*Math.min(1.66,road.w*.235)
+  const n=laneCount(road)
+  if(n===1)return 0
+  return side*road.w*(n-1)/(2*n)
 }
 
 const directions=['forward','backward']
