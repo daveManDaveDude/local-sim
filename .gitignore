@@ -1,0 +1,37 @@
+# Dependencies and local Python environment
+node_modules/
+.venv/
+venv/
+
+# Build and test output
+dist/
+build/
+coverage/
+playwright-report/
+test-results/
+.vite/
+/World Explorer.html
+/UK Explorer.html
+
+# Downloaded data and packaged site builds
+sources/
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+.sites-checkout*/
+
+# Logs and Python cache
+*.log
+__pycache__/
+*.py[cod]
+
+# Local environment settings
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# Operating system files
+.DS_Store
+Thumbs.db

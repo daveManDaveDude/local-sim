@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>World Explorer · Google 3D and Street View</title>
+<link rel="icon" href="/mark.svg">
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#111922;color:white;font:15px/1.55 system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+header,nav,button{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;padding:12px 20px;border-bottom:1px solid #ffffff21;background:#151f29;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700}
+.brand small{font-size:12px;color:#bccbd6;font-weight:500}
+button,input{border-radius:10px;border:1px solid #ffffff20;padding:10px 16px;font:inherit;color:white;background:#263440}
+button{cursor:pointer;font-weight:600;justify-content:center}
+button:hover{border-color:#ffda58}
+button:disabled{opacity:.5;cursor:wait}
+button[aria-pressed=true],#go{background:#ffda58;color:#151d24}
+#setup{flex:1;display:grid;place-items:center;padding:16px;background:radial-gradient(ellipse at top,#29394b,transparent 70%)}
+form{border:1px solid #ffffff24;border-radius:20px;background:#161f28;padding:clamp(18px,4vw,32px);width:min(465px,100%);box-shadow:0 12px 72px #0003}
+h1{font-size:26px;letter-spacing:-.035em;line-height:1.2;margin:0 0 12px}
+p{margin:10px 0 18px;color:#c7d3dd;font-size:14px}
+label{font-weight:600}
+input{width:100%;margin:7px 0 12px;background:#0c141c}
+#go{width:100%}
+a{color:#ffdc69;text-underline-offset:3px}
+footer{padding:9px 16px;text-align:center;color:#c7d3dd;font-size:13px;background:#151f29}
+#notice{margin:0;padding:10px 16px;text-align:center;background:#514126;color:#ffe9b8;font-size:14px}
+#notice:empty{display:none}
+#details{margin:18px 0 0;font-size:12px}
+#panorama,#air{flex:1;min-height:180px}
+#air>*{width:100%;height:100%;display:block}
+@media(max-width:590px){header{justify-content:center;padding:7px}nav{gap:6px}nav button{font-size:14px;padding:8px}.brand{font-size:15px}.brand img{width:25px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand"><img src="/mark.svg" alt="" width="35">World Explorer <small id="online-place">SW1A 2AA</small></div>
+ <nav hidden id="controls" aria-label="View">
+  <button id="fly" aria-pressed="true">3D flight</button>
+  <button id="street" aria-pressed="false">Street View</button>
+  <button id="reset">Start point</button>
+  <button id="exit">Exit</button>
+ </nav>
+</header>
+<div id="notice" role="status"></div>
+<main id="setup">
+ <form id="connect" autocomplete="off">
+  <h1>Explore this area in 3D</h1>
+  <p>Fly through Google’s photorealistic 3D map, then switch to Street View where available. The local simulator stays open in its own tab.</p>
+  <label for="key">Maps JavaScript API key</label>
+  <input type="password" id="key" autocomplete="off" placeholder="Enter a restricted browser key" required>
+  <button id="go">Start 3D flight</button>
+  <p>Google may charge for map loads and panoramas. <a href="https://developers.google.com/maps/documentation/javascript/get-api-key" target="_blank" rel="noopener">Set up a key</a> or <a href="https://developers.google.com/maps/documentation/javascript/demo-key" target="_blank" rel="noopener">try a demo key for 3D</a>.</p>
+  <p id="details">This viewer sends the key, selected location and browser requests to Google. The simulator does not save the key or Google imagery. Restrict the key to Maps JavaScript API and <strong id="site"></strong>. Use is subject to the <a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noopener">Google Maps terms</a> and <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google privacy policy</a>.</p>
+ </form>
+</main>
+<div hidden id="air"></div>
+<div hidden id="panorama"></div>
+<footer id="hint">For access without a key, choose Google Earth or Street View in the simulator’s Real imagery menu.</footer>
+<script type="module" src="/online.js"></script>
+</body>
+</html>
+
