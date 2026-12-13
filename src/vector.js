@@ -3,7 +3,9 @@ import {PbfReader} from 'pbf'
 import {fillGaps} from './footprints.js'
 import {identifyLandmarks} from './landmarks.js'
 import {fitStreets} from './street-width.js'
+import {trafficRules} from './road-rules.js'
 import {archive} from './archives.js'
+import {buildingFallback,rememberBuildings,savedBuildings} from './building-backup.js'
 
 const planet='https://tiles.openfreemap.org/planet'
 const zoom=14
@@ -68,7 +70,9 @@ export function decodeTile(bytes){
         p.oneway&&kind==='residential'?4.4:widths[kind]
       for(const line of f.loadGeometry()){
         const pts=points(line,f.extent)
-        if(pts.length>1)roads.push(label?{pts,kind,w,name,label:true}:{pts,kind,w,name,bridge:p.brunnel==='bridge'})
+        if(pts.length>1)roads.push(label?{pts,kind,w,name,label:true}:{pts,kind,w,name,bridge:p.brunnel==='bridge',level:Number(p.layer)||0,
+          oneway:Number(p.oneway)===-1?-1:p.oneway===1||p.oneway==='1'||p.oneway==='yes'||p.junction==='roundabout'?1:0,
+          roundabout:p.junction==='roundabout',driveway:p.service==='driveway',closed:p.access==='no'||p.access==='private'})
       }
     }
   }
@@ -148,7 +152,7 @@ export function vectors(){
       basemap(tx,ty),read('transportation',tx,ty,decodeRoads),read('buildings',tx,ty,decodeBuildings)
     ])
     lifetime.signal.throwIfAborted()
-    const tile={...data,roadSource:'OpenFreeMap',buildingRelease:buildings?.release}
+    const tile={...data,roadSource:'OpenFreeMap',buildingRelease:buildings?.release,buildingProviders:buildings?.providers,buildingSource:buildings?.source||'base'}
     if(transport?.data.length)Object.assign(tile,{roads:transport.data,roadSource:'Overture',release:transport.release})
     if(buildings)fillGaps(tile.buildings,buildings.data.extra)
     tile.landmarks=identifyLandmarks(tile,buildings?.data.anchors||[],tx,ty)
@@ -166,10 +170,11 @@ function rules(json){
   try{const data=JSON.parse(json);return Array.isArray(data)?data:[]}
   catch{return []}
 }
-function splitRoad(pts,p,kind,name,id){
+function splitRoad(pts,p,kind,name,id,links){
+  const access=rules(p.access_restrictions),speeds=rules(p.speed_limits),levels=rules(p.level_rules),turns=rules(p.prohibited_transitions)
   const flags=rules(p.road_flags),sizes=rules(p.width_rules),types=rules(p.road_surface)
   const boundaries=new Set([0,1])
-  for(const rule of [...flags,...sizes,...types]){
+  for(const rule of [...flags,...sizes,...types,...access,...speeds,...levels]){
     for(const f of rule.between||[])if(f>0&&f<1)boundaries.add(f)
   }
   const stops=[...boundaries].sort((a,b)=>a-b)
@@ -194,13 +199,22 @@ function splitRoad(pts,p,kind,name,id){
     const line=[point(f*length)]
     for(let i=1;i<pts.length-1;i++)if(dist[i]>f*length&&dist[i]<g*length)line.push(pts[i])
     line.push(point(g*length))
-    result.push({pts:line,id,name,kind,w,measured,bridge:tags.includes('is_bridge'),surface:types.find(active)?.value})
+    result.push({pts:line,id,name,kind,w,measured,bridge:tags.includes('is_bridge'),surface:types.find(active)?.value,
+      level:levels.find(active)?.value||0,roundabout:tags.includes('is_roundabout'),links,
+      driveway:p.subclass==='driveway'||p.subclass==='parking_aisle',
+      ...trafficRules(access.filter(active),speeds.filter(active),turns)})
   }
   return result
 }
 
 export function decodeRoads(bytes){
-  const layer=new VectorTile(new PbfReader(new Uint8Array(bytes))).layers.segment
+  const {segment:layer,connector}=new VectorTile(new PbfReader(new Uint8Array(bytes))).layers
+  const pins=new Map()
+  for(let i=0;i<(connector?.length||0);i++){
+    const f=connector.feature(i),id=f.properties.id
+    const p=f.loadGeometry()[0]?.[0]
+    if(id&&p)pins.set(id,[p.x/f.extent,p.y/f.extent,id])
+  }
   const roads=[]
   for(let i=0;i<(layer?.length||0);i++){
     const f=layer.feature(i),p=f.properties
@@ -210,9 +224,12 @@ export function decodeRoads(bytes){
     if(kind==='bridleway')kind='path'
     if(!Object.hasOwn(widths,kind))continue
     const name=String(p['@name']||rules(p.routes)[0]?.ref||'').trim()
+    // Use the actual connector point. Its fractional position on the full
+    // feature is unreliable after the vector tile has clipped the line.
+    const links=rules(p.connectors).map(ref=>pins.get(ref.connector_id)).filter(Boolean)
     for(const line of f.loadGeometry()){
       const pts=points(line,f.extent)
-      if(pts.length>1)roads.push(...splitRoad(pts,p,kind,name,p.id))
+      if(pts.length>1)roads.push(...splitRoad(pts,p,kind,name,p.id,links))
     }
   }
   return roads
@@ -220,8 +237,11 @@ export function decodeRoads(bytes){
 
 export function decodeBuildings(bytes){
   const layer=new VectorTile(new PbfReader(new Uint8Array(bytes))).layers.building
+  // A missing PMTiles entry is handled by the reader. An empty response
+  // must not masquerade as a successful decode and poison the page cache.
+  if(!layer?.length)throw Error('No building layer in Overture tile')
   const extra=[],anchors=[]
-  for(let i=0;i<(layer?.length||0);i++){
+  for(let i=0;i<layer.length;i++){
     const f=layer.feature(i),p=f.properties
     if(f.type!==3||p.is_underground)continue
     // The OpenStreetMap representation already includes parts, passages
@@ -245,9 +265,9 @@ export function decodeBuildings(bytes){
   return {extra,anchors}
 }
 
-function overtureArchives(signal){
+export function overtureArchives(signal,open=archive,request=fetch,rescue=buildingFallback(signal)){
   async function releases(){
-    const r=await fetch('https://stac.overturemaps.org/catalog.json',{
+    const r=await request('https://stac.overturemaps.org/catalog.json',{
       signal:AbortSignal.any([signal,AbortSignal.timeout(5000)]),credentials:'omit'
     })
     if(!r.ok)throw Error('Overture catalogue unavailable')
@@ -257,20 +277,41 @@ function overtureArchives(signal){
   }
   const catalog=releases().catch(()=>[])
   const readers=new Map()
-  return async (theme,x,y,decode)=>{
-    for(const release of await catalog){
-      const key=release+'/'+theme
-      if(!readers.has(key)){
-        const reader=archive('https://tiles.overturemaps.org/'+key+'.pmtiles',signal)
-        readers.set(key,reader.getHeader().then(()=>reader).catch(()=>null))
+  const primary='https://tiles.overturemaps.org/'
+  const mirror='https://overturemaps-extras-us-west-2.s3.amazonaws.com/tiles/'
+  async function read(theme,x,y,decode){
+    const buildings=theme==='buildings'
+    const list=await catalog
+    signal.throwIfAborted()
+    const key=zoom+'/'+x+'/'+y
+    for(const release of list){
+      for(const host of buildings?[primary,mirror]:[primary]){
+        const url=host+release+'/'+theme+'.pmtiles'
+        if(!readers.has(url)){
+          const reader=open(url,signal)
+          readers.set(url,reader.getHeader().then(()=>reader).catch(()=>null))
+        }
+        const reader=await readers.get(url)
+        signal.throwIfAborted()
+        if(!reader)continue
+        try{
+          const tile=await reader.getZxy(zoom,x,y,signal)
+          signal.throwIfAborted()
+          // A legitimate missing tile is identical on both mirrors.
+          if(!tile)break
+          const data=decode(tile.data)
+          if(buildings)rememberBuildings(key,release,tile.data)
+          return {release,data,source:host===primary?'live':'mirror'}
+        }catch{signal.throwIfAborted()}
       }
-      const reader=await readers.get(key)
-      if(!reader)continue
-      try{
-        const tile=await reader.getZxy(zoom,x,y,signal)
-        if(tile)return {release,data:decode(tile.data)}
-      }catch{signal.throwIfAborted()}
     }
-    return null
+    if(!buildings)return null
+    try{return await savedBuildings(key,decode)||await rescue(zoom,x,y)}
+    catch(error){
+      signal.throwIfAborted()
+      console.warn('Additional buildings unavailable',error.message)
+      return null
+    }
   }
+  return read
 }

@@ -25,12 +25,15 @@ function destination(feature){
   if(geometry?.type!=='Point'||!Array.isArray(geometry.coordinates)||!p)return
   const [lng,lat]=geometry.coordinates
   if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>85||Math.abs(lng)>180)return
-  const name=clean(p.name),postcode=clean(p.postcode)
+  // Photon often returns postal areas as type "other" and puts the
+  // code in name, while individual businesses have a postcode field.
+  const postal=p.type==='postcode'||p.osm_value==='postcode'||p.osm_value==='postal_code'
+  const name=clean(p.name),postcode=clean(p.postcode)||(postal?name:'')
   const street=clean(p.street),number=clean(p.housenumber)
   const address=street&&number?number+' '+street:''
-  const place=name||address||(p.type==='postcode'?postcode:'')
+  const place=postal?postcode:name||address
   if(!place)return
-  const kind=address&&!name?'Address':settlements.get(p.osm_value)||kinds.get(p.type)||'Place'
+  const kind=postal?'Postcode':address&&!name?'Address':settlements.get(p.osm_value)||kinds.get(p.type)||'Place'
   const seen=new Set([key(place)])
   function distinct(value){
     if(!value||seen.has(key(value)))return false
@@ -50,11 +53,19 @@ function destination(feature){
 
 // The same road is often returned once per OpenStreetMap way. Retain the
 // highest-ranked point on it, rather than averaging points off the roadway.
-export function placeMatches(features){
+export function placeMatches(features,query=''){
   const matches=[]
-  for(const feature of features){
-    const item=destination(feature)
-    if(!item)continue
+  const items=features.map(destination).filter(Boolean)
+  const words=folded(query).split(' ')
+  const codes=new Set()
+  for(let i=1;i<=words.length;i++){
+    codes.add(words.slice(0,i).join(''))
+    codes.add(words.slice(-i).join(''))
+  }
+  const exact=item=>item.kind==='Postcode'&&codes.has(folded(item.postcode).replaceAll(' ',''))
+  // Rank before truncating. Keep every country when a code is ambiguous.
+  const areas=items.filter(exact)
+  for(const item of areas.length?areas:items){
     if(matches.some(other=>{
       if(!!item.landmark!==!!other.landmark)return false
       if(key(item.place)!==key(other.place)||key(item.subtitle)!==key(other.subtitle))return false
@@ -79,6 +90,7 @@ export function placeMatches(features){
 // Match the last responses locally on every edit. Only submit longer
 // free-text queries to the network after the user has paused typing.
 export function canSuggest(text){
+  if(/^\d{4,10}(-\d{2,4})?$/.test(text.trim()))return true
   if(!isNameSearch(text)||text.trim().length<3||!/\p{L}/u.test(text))return false
   if(/^[a-z]{1,2}\d[a-z\d]?(?:\d[a-z]{0,2})?$/i.test(text.replace(/\s/g,'')))return false
   return !/^[\d\s+−.,°-]+[nsew]?$/i.test(text)
@@ -131,7 +143,7 @@ export async function searchPlaces(raw,signal){
     if(response?.status===429)throw Error('Too many searches. Wait a moment and try again.')
     if(!Array.isArray(data?.features))throw Error('Place search is unavailable. Try again, or enter coordinates or a UK postcode.')
     if(cache.size>=24)cache.delete(cache.keys().next().value)
-    cache.set(id,placeMatches(data.features))
+    cache.set(id,placeMatches(data.features,query))
   }
   const matches=cache.get(id)
   if(!matches.length)throw Error('No matches found. Check the spelling or add a town or country.')

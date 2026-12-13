@@ -3,11 +3,12 @@
   "version": "1.0.0",
   "description": "World Explorer with landmark, place, road and UK postcode search and streamed 3D neighbourhoods",
   "scripts": {
-    "test": "node tools/postcode-check.mjs && node tools/search-tests.mjs && node tools/drive-tests.mjs && node tools/verify.mjs && node tools/terrain-tests.mjs && node tools/building-tests.mjs && node tools/landmark-tests.mjs",
+    "test": "node tools/postcode-check.mjs && node tools/search-tests.mjs && node tools/drive-tests.mjs && node tools/traffic-tests.mjs && node tools/verify.mjs && node tools/terrain-tests.mjs && node tools/building-tests.mjs && node tools/building-backup-tests.mjs && node tools/landmark-tests.mjs",
     "dev": "vite",
     "build": "vite build && node tools/portable.mjs",
     "preview": "vite preview",
     "check": "node tools/online-check.mjs && node tools/stream-check.mjs",
+    "check:traffic": "node tools/traffic-check.mjs",
     "check:drive": "node tools/drive-check.mjs",
     "check:portable": "node tools/stream-check.mjs --portable",
     "benchmark:terrain": "node tools/terrain-benchmark.mjs",

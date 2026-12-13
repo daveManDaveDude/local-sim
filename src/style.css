@@ -301,3 +301,6 @@ a{color:inherit;text-underline-offset:3px}
 }
 @media(max-width:390px){.modes button{padding:0 6px}.place img{width:24px;height:24px}#destination strong{max-width:22vw}.place .icon{margin-left:0}}
 @media(max-height:555px){#dash{bottom:15px;transform:translateX(-50%) scale(.78);transform-origin:bottom center}.driving .touch{bottom:30px}.driving #pedals{bottom:100px}.driving .street h2{font-size:15px}.driving .coords{font-size:9px}}
+.traffic-title,.traffic-title span{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.traffic-title input{width:19px;height:19px;margin:0;accent-color:var(--yellow);cursor:pointer}
+.traffic-title label{cursor:pointer}

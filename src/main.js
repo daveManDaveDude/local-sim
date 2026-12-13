@@ -108,9 +108,26 @@ async function start(){
     }
   }
   bind('tile-state',()=>view.retry())
+  const trafficSwitch=el('traffic')
+  function trafficStatus(){
+    if(!view)return
+    const side=view.sideAt(player.x,player.z)===-1?'left':'right'
+    const state=el('traffic-status')
+    state.dataset.side=side
+    state.dataset.count=view.traffic.cars.length
+    state.textContent='Keep '+side+' here. '+(view.traffic.enabled?view.traffic.cars.length+' simulated cars nearby.':'Traffic is off.')
+  }
+  function toggleTraffic(){
+    view.traffic.enabled=trafficSwitch.checked
+    trafficStatus()
+    invalidate()
+  }
+  trafficSwitch.onchange=toggleTraffic
+  el('guide').addEventListener('beforetoggle',trafficStatus)
   function activate(next,returnMode){
     view?.dispose()
     view=next
+    view.traffic.enabled=trafficSwitch.checked
     document.body.classList.remove('starting')
     photos=[]
     el('photos').hidden=true
@@ -627,6 +644,11 @@ async function start(){
     if(e.repeat)return
     switch(e.code){
       case 'KeyC':drive();break
+      case 'KeyT':
+        trafficSwitch.checked=!trafficSwitch.checked
+        toggleTraffic()
+        toast(trafficSwitch.checked?'Traffic on':'Traffic off')
+        break
       case 'KeyF':changeMode(!player.fly);break
       case 'KeyH':document.body.classList.toggle('clean');break
       case 'KeyM':openMap();break
@@ -689,16 +711,19 @@ async function start(){
     if(source){
       el('tile-state').dataset.buildings=source.buildings
       el('tile-state').dataset.extra=source.extra
+      el('tile-state').dataset.buildingSource=source.buildingSource
       el('tile-state').dataset.landmarks=view.landmarks().map(l=>l.name).join(', ')
       el('sources').textContent=source.terrain+' · '+source.roads
+      const via={live:'live',mirror:'alternate server',session:'saved this session'}
       el('active-source').textContent='Ground here uses '+source.terrain+' at zoom '+source.zoom+' (about '+source.spacing.toFixed(1)+' m between source pixels). Roads use '+source.roads+(source.release?' '+source.release:'')+'. Pixel spacing describes the image grid. Survey resolution and accuracy vary. '+(source.buildingRelease?
-        'OpenFreeMap buildings are supplemented by '+source.extra+' Overture footprints in this tile.':'Building footprints here use OpenFreeMap only.')
+        'Overture '+source.buildingRelease+' ('+via[source.buildingSource]+') adds '+source.extra+' footprints to OpenFreeMap in this tile.':source.buildingProviders?
+        source.buildingProviders+' supplied additional building data. '+source.extra+' outlines were added to OpenFreeMap here.':'Only OpenFreeMap buildings are available here. Some houses may be missing.')
     }
     if(player.drive){
       const {speed,road,braking}=player.drive
       el('speed').textContent=Math.round(Math.abs(speed)*2.236936)
       el('gear').textContent=speed<-.05?'R':braking&&Math.abs(speed)<.05?'P':'D'
-      el('surface').textContent=road?road.kind==='track'?'Track':'Road':'Off-road'
+      el('surface').textContent=road?road.kind==='track'?'Track':view.sideAt(x,z)===-1?'Keep left':'Keep right':'Off-road'
       el('dash').style.setProperty('--power',Math.min(100,Math.abs(speed)*3.03)+'%')
     }
     el('street').textContent=player.drive?.road?.name||street(x,z)
@@ -711,12 +736,12 @@ async function start(){
     closest=near
     el('distance').textContent=Math.round(Math.hypot(near.x-x,near.z-z))+' m to nearest'
   }
-  let last=performance.now(),lastHud=0,changed=false
+  let last=performance.now(),lastHud=0,lastTraffic=0,changed=false
   function tick(t){
     const dt=clamp((t-last)/1000,0,.065)
     last=t
     if(view&&!modal())step(dt)
-    const moving=view&&!modal()&&view.animate(t,player)
+    const moving=view&&!modal()&&view.animate(t,player,dt)
     if(view&&(dirty||moving)){
       view.around(player.x,player.z)
       player.y=view.height(player.x,player.z)+player.alt
@@ -724,6 +749,7 @@ async function start(){
       if(dirty)changed=true
       dirty=false
     }
+    if(view&&t-lastTraffic>950){trafficStatus();lastTraffic=t}
     if(changed&&t-lastHud>65){hud();changed=false;lastHud=t}
     requestAnimationFrame(tick)
   }

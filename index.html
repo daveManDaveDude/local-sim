@@ -72,7 +72,7 @@
   <form id="postcode-form" autocomplete="off">
     <label for="postcode-input">Landmark, place, road, postcode or coordinates</label>
     <div><i data-lucide="search"></i><input id="postcode-input" type="search" placeholder="Eiffel Tower, Paris" aria-controls="match-list" maxlength="160" enterkeyhint="search" spellcheck="false" aria-describedby="postcode-status" required><button id="travel" type="submit">Search</button></div>
-    <p id="postcode-status" aria-live="polite">Search worldwide. Choose a landmark to fly to its viewpoint.</p>
+    <p id="postcode-status" aria-live="polite">Search worldwide. Add a country to narrow down a postcode.</p>
   </form>
   <section id="matches" class="dest-list" hidden aria-labelledby="match-heading">
     <div class="match-head"><h3 id="match-heading">Search results</h3><button id="clear-matches" type="button">Quick trips</button></div>
@@ -86,7 +86,7 @@
     <button data-code="CF10 3ND">Cardiff <span>CF10 3ND</span></button>
     <button data-code="BT1 5GS">Belfast <span>BT1 5GS</span></button>
   </section>
-  <p class="privacy">Suggestions use Photon as you type. Full UK postcodes use Postcodes.io. Map requests go to Mapterhorn, Overture, OpenFreeMap, 3dmr.eu and Mapzen.</p>
+  <p class="privacy">Suggestions use Photon as you type. Full UK postcodes use Postcodes.io. Map requests go to Mapterhorn, Overture, OpenFreeMap, Hugging Face, Source Cooperative, 3dmr.eu and Mapzen.</p>
 </dialog>
 <dialog id="atlas">
   <div class="panelhead"><div><small id="map-place"></small><h2>Explore the area</h2></div><button id="map-postcode">Search worldwide</button><button class="icon close" aria-label="Close"><i data-lucide="x"></i></button></div>
@@ -147,10 +147,14 @@
       <div>Hide / show controls <kbd>H</kbd></div>
     </div>
     <p>Drive starts on a nearby road. Use WASD or the arrow keys. Hold S to brake and reverse. Drag to orbit the car and scroll to zoom. Press C to return to a road. On touchscreens, steer with the joystick and use the pedals.</p>
-    <p>Press L to search worldwide. Choose a suggestion with the arrow keys and Enter, or click a result. Try Eiffel Tower, Statue of Liberty or London Eye to fly to a viewpoint. You can also enter a road and town, a full UK postcode or decimal coordinates such as 48.8584, 2.2945. Use negative numbers for south or west. R returns to your starting point. The simulator loads neighbouring areas ahead of you, then releases distant areas. Press M to find nearby streets and landmarks. Choose a highlighted landmark to fly to a viewpoint.</p>
+    <p>Press L to search worldwide. Choose a suggestion with the arrow keys and Enter, or click a result. Try Eiffel Tower, Statue of Liberty or London Eye to fly to a viewpoint. You can also enter a road and town, a postal code with a country, or decimal coordinates such as 48.8584, 2.2945. Use negative numbers for south or west. R returns to your starting point. The simulator loads neighbouring areas ahead of you, then releases distant areas. Press M to find nearby streets and landmarks. Choose a highlighted landmark to fly to a viewpoint.</p>
     <p>Walk lands on a nearby mapped route where available. On touchscreens use the joystick and swipe to look. Use Photos on the map to search Panoramax around your current position. Availability varies by street.</p>
+    <h3 class="traffic-title"><label for="traffic">Road traffic</label><span><kbd>T</kbd> <input type="checkbox" id="traffic" checked></span></h3>
+    <p id="traffic-status"></p>
+    <p>Cars use the local driving side and slow for turns, queues and crossing traffic. Traffic is simulated. Junction priorities and speeds are estimates where the map is incomplete. Signal timings are unavailable.</p>
     <h3>Terrain and roads</h3>
     <p id="active-source"></p>
+    <p>Driving side comes from <a href="https://github.com/rapideditor/country-coder">country-coder</a>. Road connections and restrictions use Overture Maps where available.</p>
     <p>The explorer samples heights along streets, levels the road across its width and blends the edges into the hillside. Junctions share elevations. Bridges and tunnels are excluded from this process. Bridge decks and multi-level crossings are approximate.</p>
     <h3>Nearby 3D landmarks</h3>
     <p id="model-state"></p>
@@ -158,9 +162,9 @@
     <p>Name suggestions and searches use <a href="https://github.com/komoot/photon">Photon</a> with data from © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>. Landmark views face the mapped site. Model availability varies. A road match represents one mapped section. Coordinates are parsed locally.</p>
     <p>The <a href="https://3dmr.eu/">3D Model Repository</a> receives a rounded location to find nearby community models. Placement and orientation are approximate. Models are centred, rotated and fitted to the terrain. The London Eye uses a built-in model.</p>
     <h3>How accurate is the scene?</h3>
-    <p>Roads come from Overture or OpenStreetMap. Building footprints use OpenStreetMap, supplemented with Overture data where available. Some outlines and heights are estimated from aerial imagery. Terrain and building heights vary in resolution. Roofs, windows, parked vehicles, lamps, gardens, trees and road widths include estimates. Access in the simulator does not indicate public rights of way.</p>
+    <p>Roads come from Overture or OpenStreetMap. Building footprints use OpenStreetMap, supplemented with Overture data where available. If Overture is unavailable, the browser checks building tiles from this session and alternative worldwide services. Some areas have incomplete coverage. Some outlines and heights are estimated from aerial imagery. Terrain and building heights vary in resolution. Roofs, windows, parked vehicles, lamps, gardens, trees and road widths include estimates. Access in the simulator does not indicate public rights of way.</p>
     <h3>Open data and credits</h3>
-    <p>Roads use <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> transportation and buildings, including © OpenStreetMap contributors and Microsoft building footprints. Other buildings, land cover and backup roads come from <a href="https://openfreemap.org/">OpenFreeMap</a>, © <a href="https://openmaptiles.org/">OpenMapTiles</a> and OpenStreetMap contributors. Detail varies by area. Postcodes locate approximate centres. <a href="https://postcodes.io/docs/licences/">Postcodes.io</a> uses OS, Royal Mail, National Statistics and National Records of Scotland data. Northern Ireland postcodes are free for non-commercial use. Commercial use requires an NI Land &amp; Property Services licence.</p>
+    <p>Roads and buildings use <a href="https://docs.overturemaps.org/attribution/">Overture Maps Foundation</a> data, including © OpenStreetMap contributors and Microsoft building footprints. Additional outlines come from <a href="https://huggingface.co/datasets/milleleaf/world-buildings">Milleleaf World Buildings</a> (Overture) and <a href="https://source.coop/vida/google-microsoft-osm-open-buildings">VIDA</a> (Google Open Buildings, Microsoft and OpenStreetMap). Other buildings, land cover and backup roads come from <a href="https://openfreemap.org/">OpenFreeMap</a>, © <a href="https://openmaptiles.org/">OpenMapTiles</a> and OpenStreetMap contributors. Detail varies by area. Postcodes locate approximate centres. <a href="https://postcodes.io/docs/licences/">Postcodes.io</a> uses OS, Royal Mail, National Statistics and National Records of Scotland data. Northern Ireland postcodes are free for non-commercial use. Commercial use requires an NI Land &amp; Property Services licence.</p>
     <p>Terrain uses <a href="https://mapterhorn.com/attribution/">© Mapterhorn and its data providers</a>. Backup elevations use <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Mapzen Terrain Tiles</a> via AWS, including © Environment Agency copyright and/or database right 2015, Copernicus EU-DEM, USGS and NOAA. All rights reserved. Contains Ordnance Survey, National Statistics and NRS data © Crown copyright and database right 2025. Contains Royal Mail data © Royal Mail copyright and database right 2025.</p>
     <p>Photographic details adapted from Derek Harper’s <a href="https://commons.wikimedia.org/wiki/File:Roadworks,_Shirburn_Road,_Torquay_-_geograph.org.uk_-_6278075.jpg">Roadworks, Shirburn Road</a> and <a href="https://commons.wikimedia.org/wiki/File:Garages,_Thurlow_Hill,_Torquay_-_geograph.org.uk_-_4265033.jpg">Garages, Thurlow Hill</a> via Geograph and Wikimedia Commons. Photo textures and source images are licensed under <a href="https://creativecommons.org/licenses/by-sa/2.0/">CC BY-SA 2.0</a>.</p>
     <p>Sky and materials from <a href="https://polyhaven.com/">Poly Haven</a> (CC0). Generated tree and façade textures. Photo authors and licences are shown with each image.</p>

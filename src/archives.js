@@ -17,3 +17,41 @@ class RangeSource extends FetchSource{
 export function archive(url,signal){
   return new PMTiles(new RangeSource(url,signal))
 }
+
+// Fine building tiles share directory blocks and normally occur next to
+// one another in the archive. Fetch contiguous byte ranges together.
+export class GroupedSource extends RangeSource{
+  pending=[]
+  getBytes(offset,length,signal,etag){
+    return new Promise((resolve,reject)=>{
+      if(!this.pending.length)queueMicrotask(()=>this.flush())
+      this.pending.push({offset,end:offset+length,signal,etag,resolve,reject})
+    })
+  }
+  fetchGroup(offset,length,signal,etag){
+    return super.getBytes(offset,length,signal,etag)
+  }
+  flush(){
+    const groups=[]
+    for(const part of this.pending.splice(0).sort((a,b)=>a.offset-b.offset)){
+      let group=groups.at(-1)
+      if(!group||group.signal!==part.signal||group.etag!==part.etag||
+         part.offset>group.end+2048||part.end-group.offset>1024*1024){
+        group={...part,parts:[]}
+        groups.push(group)
+      }
+      group.end=Math.max(group.end,part.end)
+      group.parts.push(part)
+    }
+    for(const {offset,end,signal,etag,parts} of groups){
+      this.fetchGroup(offset,end-offset,signal,etag).then(response=>{
+        if(response.data.byteLength!==end-offset)throw Error('Incomplete building tile range')
+        for(const p of parts)p.resolve({...response,data:response.data.slice(p.offset-offset,p.end-offset)})
+      }).catch(error=>{for(const p of parts)p.reject(error)})
+    }
+  }
+}
+
+export function groupedArchive(url,signal){
+  return new PMTiles(new GroupedSource(url,signal))
+}

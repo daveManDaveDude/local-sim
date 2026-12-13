@@ -74,16 +74,20 @@ function streetLayout(cell,tile,roads){
         }
       }
       if(!residential)continue
+      // Leave both moving lanes clear. Reserve kerbside parking only
+      // where there is space outside the traffic lanes.
+      const parkingRoom=road.oneway?half>2.95:half>4.58
       // Keep parked cars away from crossings and mapped buildings.
       for(let d=5+seed%3;d<len-4;d+=8.7){
         const p=at(d,side*(half-.91))
         const pick=hash(...p)
-        if(half<2.9||!belongs(p)||pick%9>2||side!==(seed%3?1:-1))continue
+        if(!parkingRoom||!belongs(p)||pick%9>2||side!==(seed%3?1:-1))continue
         if([-2.6,0,2.6].some(t=>{
           const q=at(d+t,side*(half-.91))
           return inside(...q)||roads.onRoad(...q,s,1.75)
         }))continue
-        cars.push([...p,Math.atan2(tx,tz)+(side===1?0:Math.PI)])
+        const forward=road.oneway?road.oneway===1:side===-tile.sideAt(...p)
+        cars.push([...p,Math.atan2(tx,tz)+(forward?0:Math.PI)])
       }
       for(let d=3.6;d<len-2.7;d+=7.4){
         const setback=half+1.94

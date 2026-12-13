@@ -22,7 +22,7 @@ function neighbourhood(){
   areas.push({poly:box(0,0,1,1),kind:'residential',holes:[]})
   return {roads,buildings,areas}
 }
-export function fixture(tx,ty,segments=[],footprints=null){
+export function fixture(tx,ty,segments=[],footprints=null,buildingLayer='building'){
   const reference='sources/benchmark/torquay/'+tx+'-'+ty+'.json'
   const data=existsSync(reference)?JSON.parse(readFileSync(reference)):neighbourhood()
   const tile=new PbfWriter()
@@ -65,7 +65,7 @@ export function fixture(tx,ty,segments=[],footprints=null){
   const kind=r=>r.kind==='residential'?'minor':r.kind
   layer('transportation',data.roads,r=>({class:kind(r)}))
   layer('transportation_name',data.roads.filter(r=>r.name),r=>({class:kind(r),name:r.name}))
-  if(footprints)layer('building',footprints,b=>b.properties)
+  if(footprints)layer(buildingLayer,footprints,b=>b.properties)
   else layer('building',data.buildings,b=>({render_height:b.height,render_min_height:b.minHeight||0}))
   layer('landuse',data.areas,a=>({class:a.kind==='urban'?'residential':a.kind}))
   return Buffer.from(tile.finish())

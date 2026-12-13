@@ -12,11 +12,13 @@ try{
   page.on('pageerror',e=>{errors.push(e.message);console.log(e.message.slice(0,200))})
   page.on('console',m=>{if(m.type()==='error'||m.text().includes('map tile'))console.log(m.text().slice(0,235))})
   if(!process.argv.includes('--server'))await page.route(origin+'/**',local)
+  const mirror=process.argv.includes('--mirror')
+  if(mirror)await page.route('https://tiles.overturemaps.org/**/buildings.pmtiles*',r=>r.abort())
   if(process.argv.includes('--no-buildings')){
     await page.route('**/buildings.pmtiles*',r=>r.abort())
   }
   const fallback=process.argv.includes('--no-buildings')
-  const shot=name=>page.screenshot({path:'sources/check-'+(fallback?'fallback-':'')+name+'.jpg',quality:90})
+  const shot=name=>page.screenshot({path:'sources/check-'+(fallback?'fallback-':mirror?'mirror-':'')+name+'.jpg',quality:90})
   async function ready(){
     await page.waitForFunction(()=>document.querySelector('#postcode-status.error')||!document.querySelector('#destinations').open&&
       document.querySelector('#tile-state').dataset.buildings!==undefined&&
@@ -42,7 +44,7 @@ try{
     const marks=await ready()
     await shot('eye')
     assert.ok(marks.landmarks.split(', ').includes('London Eye'))
-    if(fallback)assert.equal(marks.extra,'0')
+    if(fallback)assert.ok(['alternate','base'].includes(marks.buildingSource))
     await page.click('#open-map')
     await page.getByText('London Eye · Fly to viewpoint',{exact:true}).click()
     await page.waitForSelector('#atlas',{state:'hidden'})
@@ -57,14 +59,23 @@ try{
     }
     const rural=await ready()
     await shot('cornwall')
-    if(fallback)assert.equal(rural.extra,'0')
-    else assert.ok(Number(rural.extra)>250)
+    // Even on a first visit with both building hosts blocked, this
+    // neighbourhood must keep its mapped outlines and visible streets.
+    assert.ok(Number(rural.extra)>250,JSON.stringify(rural))
+    if(fallback)assert.equal(rural.buildingSource,'alternate')
+    if(mirror)assert.equal(rural.buildingSource,'mirror')
+    await page.click('#fly')
+    await page.click('#home')
+    await page.waitForFunction(()=>document.querySelector('#altitude').textContent.includes('86 m'))
+    await shot('cornwall-fly')
     await page.click('#walk')
     await page.waitForFunction(()=>document.querySelector('#altitude').textContent.includes('elevation'))
     await shot('cornwall-walk')
+  }
+  if(!process.argv.includes('--eye')&&start!=='TR27 5HL'){
     const existing=await visit('[REDACTED POSTCODE]')
     assert.ok(Number(existing.buildings)>1500)
-    if(fallback)assert.equal(existing.extra,'0')
+    if(fallback)assert.ok(['alternate','base'].includes(existing.buildingSource))
     await page.click('#walk')
     await page.waitForFunction(()=>document.querySelector('#altitude').textContent.includes('elevation'))
     await shot('wrights')

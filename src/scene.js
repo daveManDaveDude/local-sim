@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {trafficRenderer} from './traffic-renderer.js'
 import {chase} from './driving.js'
 import {touringCar} from './touring-car.js'
 const loader = new T.TextureLoader()
@@ -77,8 +78,10 @@ export async function createWorld(canvas){
     scene.add(view.group)
     span=0
   }
-  let car
+  let car,fleet
   function draw(player){
+    if(view.traffic?.cars.length&&!fleet)fleet=trafficRenderer(scene)
+    if(fleet)fleet(view)
     const {x,y,z}=player
     if(player.drive&&!car){
       car=touringCar(textures.sky)

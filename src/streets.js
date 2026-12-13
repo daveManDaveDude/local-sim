@@ -28,13 +28,7 @@ export function streetDetail(scene,geo,sky){
   if(geo.cars.length)cars(scene,geo,sky)
 }
 
-function cars(scene,geo,sky){
-  // Reuse a single body and cabin mesh with different proportions, paint and trim.
-  const rand=T.MathUtils.seededRandom
-  const palette=[0xebe9e3,0x262932,0x737983,0x353941,0x405770,0xe7e7e7,0xbfc4c9,0x92262a,0x394258,0x242932,0x1b467e]
-  const cube=new T.BoxGeometry(),tire=new T.CylinderGeometry(1,1,1,18).rotateZ(Math.PI/2)
-  const shade=new T.PlaneGeometry(2.72,5.12,4,6).rotateX(-Math.PI/2)
-  const contact=[]
+export function carShell(){
   const frame=new RoundedBoxGeometry(1.79,.78,4.14,2,.19)
   const cab=new RoundedBoxGeometry(1.64,.65,2.97,2,.14)
   const roof=new RoundedBoxGeometry(1.36,.11,1.90,2,.055)
@@ -52,6 +46,16 @@ function cars(scene,geo,sky){
     }
     shape.computeVertexNormals()
   }
+  return {frame,cab,roof}
+}
+
+function cars(scene,geo,sky){
+  const {frame,cab,roof}=carShell()
+  const rand=T.MathUtils.seededRandom
+  const palette=[0xebe9e3,0x262932,0x737983,0x353941,0x405770,0xe7e7e7,0xbfc4c9,0x92262a,0x394258,0x242932,0x1b467e]
+  const cube=new T.BoxGeometry(),tire=new T.CylinderGeometry(1,1,1,18).rotateZ(Math.PI/2)
+  const shade=new T.PlaneGeometry(2.72,5.12,4,6).rotateX(-Math.PI/2)
+  const contact=[]
   const parts=new Map()
   const temp=new T.Object3D()
   for(const [x,z,rot] of geo.cars){

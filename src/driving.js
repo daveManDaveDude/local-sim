@@ -1,3 +1,4 @@
+import {laneOffset} from './road-rules.js'
 import {clamp,project} from './geo.js'
 
 // Distances are metres, time is seconds, heading is clockwise from north.
@@ -12,13 +13,16 @@ const axle=1.32,halfTrack=.79
 // Exact horizontal separation of two oriented rectangles, including the
 // leading and trailing corners on turns. Cheap circle rejection first.
 export function hitsParked(x,z,heading,parked){
-  const a=sin(heading),b=cos(heading)
+  // Same envelope from either direction so two turning vehicles agree
+  // about clearance regardless of which one moved first this tick.
+  const a=sin(heading),b=cos(heading),width=.92,length=2.1
   for(const [px,pz,yaw] of parked){
     const dx=x-px,dz=z-pz
     if(dx*dx+dz*dz>23)continue
     const u=Math.abs(cos(heading+yaw)),v=Math.abs(sin(heading+yaw))
-    if(Math.abs(dx*b+dz*a)>.91+.88*u+2.04*v||Math.abs(dx*a-dz*b)>2.09+2.04*u+.88*v)continue
-    if(Math.abs(dx*cos(yaw)-dz*sin(yaw))>.88+.91*u+2.09*v||Math.abs(dx*sin(yaw)+dz*cos(yaw))>2.04+2.09*u+.91*v)continue
+    const across=width*(1+u)+length*v,along=length*(1+u)+width*v
+    if(Math.abs(dx*b+dz*a)>across||Math.abs(dx*a-dz*b)>along)continue
+    if(Math.abs(dx*cos(yaw)-dz*sin(yaw))>across||Math.abs(dx*sin(yaw)+dz*cos(yaw))>along)continue
     return true
   }
   return false
@@ -36,6 +40,7 @@ export function obstruction(view,x,z,heading){
     }
     if(view.water(x+f*a,z-f*b))return 'water'
   }
+  if(view.traffic?.occupied(x,z,heading))return 'traffic'
   return view.parked(x,z,heading)?'parked':''
 }
 
@@ -46,7 +51,7 @@ export function findStart(view,x,z,heading,name=''){
   const norm=s=>s.toLowerCase().replace(/['’]/g,'')
   const wanted=norm(name)
   for(const s of view.driveSegments(x,z,260)){
-    if(!drivable(s.road))continue
+    if(!drivable(s.road)||s.road.closed||s.road.driveway)continue
     const p=project(s,x,z)
     if(p.d>260||!view.ready(p.x,p.z))continue
     const rank=p.d+(s.road.kind==='service'?16:s.road.kind==='track'?35:0)
@@ -62,10 +67,16 @@ export function findStart(view,x,z,heading,name=''){
     for(const offset of [0,5,-5,11,-11,18,-18]){
       const t=along+offset
       if(offset&&(t<0||t>s.len))continue
-      const u=p.x+offset*s.dx/s.len,v=p.z+offset*s.dz/s.len
+      const centreX=p.x+offset*s.dx/s.len,centreZ=p.z+offset*s.dz/s.len
       const cost=p.rank+Math.abs(offset)*.88
-      if(cost>score+9||obstruction(view,u,v,p.heading))continue
-      for(const h of [p.heading,p.heading+Math.PI]){
+      if(cost>score+9)continue
+      const side=view.sideAt?.(centreX,centreZ)??0
+      const lane=laneOffset(s.road,side)
+      for(const dir of [1,-1]){
+        if(s.road.oneway&&s.road.oneway!==dir)continue
+        const h=dir===1?p.heading:p.heading+Math.PI
+        const u=centreX+cos(h)*lane,v=centreZ+sin(h)*lane
+        if(obstruction(view,u,v,h))continue
         let value=cost+(1-cos(h-heading))*2.4
         for(const dist of [4,9,16,26]){
           const px=u+sin(h)*dist,pz=v-cos(h)*dist

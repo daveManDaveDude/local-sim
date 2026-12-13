@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {sideAt} from './road-rules.js'
+import {createTraffic} from './traffic.js'
 import {drivable,hitsParked} from './driving.js'
 import {geography,rad,contains,project} from './geo.js'
 import {modelCatalogue} from './model-catalogue.js'
@@ -64,6 +66,8 @@ function release(tile){
 
 export function createStream(home,tex,onChange){
   const frame=projection(home)
+  const drivingSide=(x,z)=>sideAt(frame,x,z)
+  let roadRevision=0
   const group=new T.Group()
   const vector=vectors(),elevation=elevations()
   const loaded=new Map(),pending=new Map(),errors=new Map()
@@ -187,11 +191,14 @@ export function createStream(home,tex,onChange){
     }
     data.buildings=data.buildings.filter(b=>supportedFootprint(b,sample,frame.metres))
     const sources={terrain:source.name,zoom:source.zoom,spacing:frame.metres/source.pixels,roads:data.roadSource,release:data.release,
-      buildingRelease:data.buildingRelease,extra:data.buildings.filter(b=>b.extra).length,buildings:data.buildings.length}
+      buildingRelease:data.buildingRelease,buildingProviders:data.buildingProviders,buildingSource:data.buildingSource,extra:data.buildings.filter(b=>b.extra).length,buildings:data.buildings.length}
     const tile={i,j,id,sources,point,sample,data,height,metres:frame.metres,distance:entry.distance,group:new T.Group()}
     try{
       const coords=p=>point(...p)
-      const roads=data.roads.map(road=>({...road,pts:road.pts.map(coords)}))
+      const bounds=[...point(0,0),...point(1,1)]
+      tile.sideAt=drivingSide
+      const roads=data.roads.map(road=>({...road,pts:road.pts.map(coords),bounds,
+        links:road.links?.map(([u,v,id])=>[...point(u,v),id])}))
       const buildings=[]
       for(const b of data.buildings){
         const poly=clipRing(b.poly).map(coords)
@@ -218,6 +225,7 @@ export function createStream(home,tex,onChange){
       const models=catalogue.all()
       if(models.length)for(const cell of tile.cells)cell.showModels(models)
       loaded.set(id,tile)
+      roadRevision++
       group.add(tile.group)
       catalogue.pump()
       priorities()
@@ -266,7 +274,7 @@ export function createStream(home,tex,onChange){
     }
     desired.sort((a,b)=>a.d-b.d)
     const wanted=new Set(desired.map(t=>t.id))
-    for(const [id,tile] of loaded)if(!wanted.has(id)){release(tile);loaded.delete(id)}
+    for(const [id,tile] of loaded)if(!wanted.has(id)){release(tile);loaded.delete(id);roadRevision++}
     for(const [id,time] of errors)if(!wanted.has(id)||Date.now()-time>30000)errors.delete(id)
     priorities()
     catalogue.around(x,z)
@@ -301,8 +309,12 @@ export function createStream(home,tex,onChange){
       c.restore()
     }
   }
-  function animate(time,player){
-    let changed=false
+  function* trafficRoads(x,z){
+    for(const tile of loaded.values())if(tile.distance(x,z)<740)yield* tile.geo.roads
+  }
+  const traffic=createTraffic({height,ready,parked,water,inside,trafficRoads,sideAt:drivingSide})
+  function animate(time,player,dt){
+    let changed=traffic.update(player,dt,roadRevision)
     for(const tile of loaded.values())for(const model of tile.models)if(model.update(time,player))changed=true
     return changed
   }
@@ -329,6 +341,6 @@ export function createStream(home,tex,onChange){
     loaded.clear()
     group.removeFromParent()
   }
-  return {home,group,frame,animate,landmarks,driveSegments,roadAt,water,parked,modelStatus:catalogue.status,sources:(x,z)=>get(x,z)?.sources,height,inside,nearest,names,ready,around,prepare,prepareCamera,mappedHeight,paint,status,retry,dispose}
+  return {home,group,frame,traffic,sideAt:drivingSide,animate,landmarks,driveSegments,roadAt,water,parked,modelStatus:catalogue.status,sources:(x,z)=>get(x,z)?.sources,height,inside,nearest,names,ready,around,prepare,prepareCamera,mappedHeight,paint,status,retry,dispose}
 }
 
